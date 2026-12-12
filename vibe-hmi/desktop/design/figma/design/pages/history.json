@@ -4907,260 +4907,271 @@
      "opacity": 0.4
     },
     {
+     "name": "居中层",
      "layout": "vertical",
-     "name": "对话框",
-     "w": 520,
-     "h": "hug",
-     "padding": 24,
-     "gap": 16,
-     "fill": "color/surface",
-     "radius": "radius/md",
-     "clip": false,
+     "x": 0,
+     "y": 0,
+     "w": 1280,
+     "h": 800,
+     "fill": null,
+     "align": "center",
+     "crossAlign": "center",
      "children": [
       {
-       "layout": "horizontal",
-       "name": "标题行",
-       "gap": 10,
-       "crossAlign": "center",
+       "layout": "vertical",
+       "name": "对话框",
+       "w": 520,
+       "h": "hug",
+       "padding": 24,
+       "gap": 16,
+       "fill": "color/surface",
+       "radius": "radius/md",
+       "clip": false,
        "children": [
         {
-         "type": "icon",
-         "name": "图标/alert",
-         "svg": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
-         "size": 20,
-         "color": "color/warning"
-        },
-        {
-         "type": "text",
-         "text": "删除历史数据",
-         "name": "标题",
-         "style": "title"
-        }
-       ]
-      },
-      {
-       "layout": "horizontal",
-       "name": "提示",
-       "w": "fill",
-       "padding": [
-        10,
-        12
-       ],
-       "gap": 8,
-       "crossAlign": "center",
-       "fill": "color/warning/soft",
-       "radius": "radius/sm",
-       "children": [
-        {
-         "type": "icon",
-         "name": "图标/alert",
-         "svg": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
-         "size": 16,
-         "color": "color/warning"
-        },
-        {
-         "type": "text",
-         "text": "选择设备和时间范围，删除后不可恢复。",
-         "style": "body",
-         "color": "color/warning"
-        }
-       ]
-      },
-      {
-       "layout": "horizontal",
-       "name": "字段/设备",
-       "w": "fill",
-       "gap": 12,
-       "crossAlign": "center",
-       "children": [
-        {
-         "type": "text",
-         "text": "设备",
-         "name": "标签",
-         "style": "body",
-         "w": 88
+         "layout": "horizontal",
+         "name": "标题行",
+         "gap": 10,
+         "crossAlign": "center",
+         "children": [
+          {
+           "type": "icon",
+           "name": "图标/alert",
+           "svg": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
+           "size": 20,
+           "color": "color/warning"
+          },
+          {
+           "type": "text",
+           "text": "删除历史数据",
+           "name": "标题",
+           "style": "title"
+          }
+         ]
         },
         {
          "layout": "horizontal",
-         "name": "下拉/变送器1",
+         "name": "提示",
          "w": "fill",
-         "h": 36,
          "padding": [
-          0,
+          10,
           12
          ],
          "gap": 8,
          "crossAlign": "center",
-         "fill": "color/surface",
-         "stroke": "color/border",
+         "fill": "color/warning/soft",
          "radius": "radius/sm",
          "children": [
           {
-           "type": "text",
-           "text": "变送器1",
-           "style": "body",
-           "color": "color/text/primary",
-           "grow": 1
+           "type": "icon",
+           "name": "图标/alert",
+           "svg": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>",
+           "size": 16,
+           "color": "color/warning"
           },
           {
-           "type": "icon",
-           "name": "图标/chevronDown",
-           "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-           "size": 16,
-           "color": "color/text/secondary"
+           "type": "text",
+           "text": "选择设备和时间范围，删除后不可恢复。",
+           "style": "body",
+           "color": "color/warning"
           }
          ]
-        }
-       ]
-      },
-      {
-       "layout": "horizontal",
-       "name": "字段/时间范围",
-       "w": "fill",
-       "gap": 12,
-       "crossAlign": "center",
-       "children": [
-        {
-         "type": "text",
-         "text": "时间范围",
-         "name": "标签",
-         "style": "body",
-         "w": 88
         },
         {
          "layout": "horizontal",
-         "name": "分段选择",
-         "padding": 2,
-         "gap": 2,
-         "fill": "color/surface/alt",
-         "radius": "radius/sm",
+         "name": "字段/设备",
+         "w": "fill",
+         "gap": 12,
+         "crossAlign": "center",
          "children": [
           {
-           "layout": "horizontal",
-           "name": "段/全部删除",
-           "h": 32,
-           "padding": [
-            0,
-            12
-           ],
-           "align": "center",
-           "crossAlign": "center",
-           "fill": "color/surface",
-           "radius": 4,
-           "children": [
-            {
-             "type": "text",
-             "text": "全部删除",
-             "style": "caption",
-             "weight": "bold",
-             "color": "color/primary"
-            }
-           ]
+           "type": "text",
+           "text": "设备",
+           "name": "标签",
+           "style": "body",
+           "w": 88
           },
           {
            "layout": "horizontal",
-           "name": "段/自定义时间范围",
-           "h": 32,
+           "name": "下拉/变送器1",
+           "w": "fill",
+           "h": 36,
            "padding": [
             0,
             12
            ],
-           "align": "center",
+           "gap": 8,
            "crossAlign": "center",
-           "fill": null,
-           "radius": 4,
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/sm",
            "children": [
             {
              "type": "text",
-             "text": "自定义时间范围",
-             "style": "caption",
+             "text": "变送器1",
+             "style": "body",
+             "color": "color/text/primary",
+             "grow": 1
+            },
+            {
+             "type": "icon",
+             "name": "图标/chevronDown",
+             "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+             "size": 16,
              "color": "color/text/secondary"
             }
            ]
           }
          ]
-        }
-       ]
-      },
-      {
-       "layout": "vertical",
-       "name": "统计",
-       "w": "fill",
-       "padding": 12,
-       "gap": 4,
-       "fill": "color/surface/alt",
-       "radius": "radius/sm",
-       "children": [
-        {
-         "type": "text",
-         "text": "将删除该设备 全部历史 内的数据：",
-         "style": "body"
         },
         {
-         "type": "text",
-         "text": "采样 584 条、报警 2 条（含未确认 2 条）",
-         "style": "body",
-         "color": "color/text/secondary"
-        }
-       ]
-      },
-      {
-       "layout": "horizontal",
-       "name": "按钮行",
-       "w": "fill",
-       "gap": 12,
-       "align": "end",
-       "crossAlign": "center",
-       "children": [
-        {
          "layout": "horizontal",
-         "name": "按钮/取消",
-         "h": 36,
-         "padding": [
-          0,
-          16
-         ],
-         "gap": 8,
+         "name": "字段/时间范围",
+         "w": "fill",
+         "gap": 12,
          "crossAlign": "center",
+         "children": [
+          {
+           "type": "text",
+           "text": "时间范围",
+           "name": "标签",
+           "style": "body",
+           "w": 88
+          },
+          {
+           "layout": "horizontal",
+           "name": "分段选择",
+           "padding": 2,
+           "gap": 2,
+           "fill": "color/surface/alt",
+           "radius": "radius/sm",
+           "children": [
+            {
+             "layout": "horizontal",
+             "name": "段/全部删除",
+             "h": 32,
+             "padding": [
+              0,
+              12
+             ],
+             "align": "center",
+             "crossAlign": "center",
+             "fill": "color/surface",
+             "radius": 4,
+             "children": [
+              {
+               "type": "text",
+               "text": "全部删除",
+               "style": "caption",
+               "weight": "bold",
+               "color": "color/primary"
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "段/自定义时间范围",
+             "h": 32,
+             "padding": [
+              0,
+              12
+             ],
+             "align": "center",
+             "crossAlign": "center",
+             "fill": null,
+             "radius": 4,
+             "children": [
+              {
+               "type": "text",
+               "text": "自定义时间范围",
+               "style": "caption",
+               "color": "color/text/secondary"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "layout": "vertical",
+         "name": "统计",
+         "w": "fill",
+         "padding": 12,
+         "gap": 4,
          "fill": "color/surface/alt",
          "radius": "radius/sm",
          "children": [
           {
            "type": "text",
-           "text": "取消",
+           "text": "将删除该设备 全部历史 内的数据：",
+           "style": "body"
+          },
+          {
+           "type": "text",
+           "text": "采样 584 条、报警 2 条（含未确认 2 条）",
            "style": "body",
-           "weight": "bold",
-           "color": "color/text/primary"
+           "color": "color/text/secondary"
           }
          ]
         },
         {
          "layout": "horizontal",
-         "name": "按钮/删除",
-         "h": 36,
-         "padding": [
-          0,
-          16
-         ],
-         "gap": 8,
+         "name": "按钮行",
+         "w": "fill",
+         "gap": 12,
+         "align": "end",
          "crossAlign": "center",
-         "fill": "color/danger",
-         "radius": "radius/sm",
          "children": [
           {
-           "type": "text",
-           "text": "删除",
-           "style": "body",
-           "weight": "bold",
-           "color": "color/on/primary"
+           "layout": "horizontal",
+           "name": "按钮/取消",
+           "h": 36,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 8,
+           "crossAlign": "center",
+           "fill": "color/surface/alt",
+           "radius": "radius/sm",
+           "children": [
+            {
+             "type": "text",
+             "text": "取消",
+             "style": "body",
+             "weight": "bold",
+             "color": "color/text/primary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "按钮/删除",
+           "h": 36,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 8,
+           "crossAlign": "center",
+           "fill": "color/danger",
+           "radius": "radius/sm",
+           "children": [
+            {
+             "type": "text",
+             "text": "删除",
+             "style": "body",
+             "weight": "bold",
+             "color": "color/on/primary"
+            }
+           ]
           }
          ]
         }
        ]
       }
-     ],
-     "x": 380,
-     "y": 150
+     ]
     }
    ]
   }

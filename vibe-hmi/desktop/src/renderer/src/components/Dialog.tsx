@@ -7,7 +7,11 @@ import { createStore, useStore } from '../lib/store'
 /**
  * 对话框（设计稿里的 Dialog）：白底、圆角 10、里面四周 24；标题行是"20 的图标 + 18 粗的标题"，
  * 标题行、内容、按钮行之间各隔 16；按钮靠右、互相隔 12，主操作在最右。没有右上角的叉，靠按钮关。
- * 宽度默认 520（国网读写的结果 680、按时间段清理 560），在导航栏右边的主区里居中。
+ * 宽度默认 520（国网读写的结果 680、按时间段清理 560）。
+ *
+ * 位置：所有的框都弹在同一个地方——在整扇窗口里水平、垂直都居中（连同左侧导航栏和顶栏一起算；水平是组件库的默认，垂直是
+ * `centered`），没有例外。用户 2026-12-12 要求"核对全部弹框位置，弹出后需要居中对齐"，并选定以整扇窗口为准；在此之前
+ * 左右是按导航栏右边的主区居中（比窗口中心偏右半个导航栏），历史数据的"删除数据"还贴着上面放（离顶边 150）。
  */
 
 export type DialogTone = 'primary' | 'success' | 'warning' | 'danger'
@@ -33,7 +37,6 @@ export function Dialog({
   width = 520,
   tone,
   title,
-  top,
   children,
   footer,
   testId,
@@ -41,8 +44,6 @@ export function Dialog({
   open: boolean
   onClose: () => void
   width?: number
-  /** 离窗口顶边多少（不给就垂直居中） */
-  top?: number
   /** 图标的语气；不给就没有图标 */
   tone?: DialogTone
   title: ReactNode
@@ -56,12 +57,11 @@ export function Dialog({
       open={open}
       onCancel={onClose}
       width={width}
-      centered={top === undefined}
-      style={top === undefined ? undefined : { top }}
+      centered
       footer={null}
       closable={false}
       maskClosable={false}
-      className={`hmi-dialog${top === undefined ? '' : ' hmi-dialog-at-top'}`}
+      className="hmi-dialog"
       // 关掉就把里面的控件卸掉：日期选择器内部记着上一次选的时间，不重建的话再次打开时新敲的时间段不生效
       destroyOnHidden
     >

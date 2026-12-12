@@ -5911,9 +5911,9 @@
     {
      "name": "居中层",
      "layout": "vertical",
-     "x": 240,
+     "x": 0,
      "y": 0,
-     "w": 1040,
+     "w": 1280,
      "h": 800,
      "fill": null,
      "align": "center",

@@ -9,6 +9,16 @@
 两边又是一致的（40 帧 × 浅深两套）。界面上定的两处写法跟着改进了设计稿：**"曲线 N"的 N 是显示中的条数**（默认帧是"曲线 5"），
 几条曲线的图卡里"更多"菜单的最后一项写"不显示这张图的曲线"。
 
+**TODO（2026-12-12）**：对话框的位置改成了"在整扇窗口里居中"（见下面"要守住的约定"里的对话框那一条），源码和 `design/pages/*.json`
+已经改了，但还没推进 Figma——推的时候 Figma 桌面版没开着 Desktop Bridge 插件。Figma 文件里带对话框的 5 帧现在还是旧位置。
+起好桥接服务、锁定到「上位机」之后推这几页，推完把这一段删掉：
+
+```bash
+node figma-bridge/tools/build.js pages deviceManage,gwConfig,history,settings,C00_studies
+node figma-bridge/tools/build.js shots "02_设备管理.删除确认,07_国网配置.读取成功,09_历史数据.删除数据,10_系统设置.按时间段清理,S00_组件.对话框"
+node figma-bridge/tools/build.js sheets
+```
+
 ## 目录
 
 - `design/tokens.json`：令牌。颜色、圆角、间距和 LVGL 项目一样；字号按桌面窗口缩小一档（12 / 14 / 18 / 20 / 36）；等宽字体 Roboto Mono。
@@ -32,13 +42,17 @@
 
 ## 怎么改、怎么推
 
-靠 `24_LVGL` 项目里那套 `figma-console-mcp`（本机模式）：先在 Figma 桌面版里对「上位机」文件运行插件 Figma Desktop Bridge，
-然后在 `24_LVGL` 的 `.zcode/config.json` 里配好服务（令牌只在那份文件里），再：
+靠 `24_LVGL` 项目里那套 `figma-console-mcp`（本机模式，令牌只在 `24_LVGL` 的 `.zcode/config.json` 里）。它是两头接起来的：
+Figma 桌面版里的插件 Figma Desktop Bridge 是客户端，`figma-console-mcp` 是服务端。**服务端不是常驻的**——只有 `24_LVGL` 的 ZCode 会话
+在用 Figma 工具的那段时间里才有，所以这边每次都要先用 `bridge.js serve` 把它起出来。
+**顺序是先起服务端，再去 Figma 里运行插件**：插件一运行，0～2 秒就自己连上；反过来先开插件，它会一直停在"正在寻找你的 AI 应用"。
 
 ```bash
 # 1. 起桥接服务（常驻；令牌只进子进程的环境）。它会一直占着这个终端，要另开一个终端跑后面的命令。
 #    它和 24_LVGL 的会话共用，随时可能被那边停掉：断了就重起、重新锁定、补推
 node D:/04_AI_worksapce/24_LVGL/figma-bridge/tools/bridge.js serve --http-port 9310
+
+#    服务起好之后，在 Figma 桌面版里对「上位机」文件运行插件 Figma Desktop Bridge（Plugins → Development），等它连上，再锁定
 node D:/04_AI_worksapce/24_LVGL/figma-bridge/tools/bridge.js call figma_navigate '{"url": "https://www.figma.com/design/NeDkc5cAgzkHcsCOYbqgAv", "lock": true}'
 
 # 2. 预演（不上 Figma，查放不下、重叠）：每一页、两种主题各跑一遍
@@ -59,6 +73,17 @@ node figma-bridge/tools/build.js run out/我的脚本.js
 node D:/04_AI_worksapce/24_LVGL/figma-bridge/tools/bridge.js stop
 ```
 
+### 连不上的时候
+
+"连不上"都是两头没有同时开着，和网络、配置无关（2026-12-12 查的，依据记在 `memory-bank/decision-log.md` 当天的记录里）：
+
+- **插件一直显示"正在寻找你的 AI 应用"**：服务端没在跑。先起服务端（上面第 1 步那一行命令，在哪个目录下运行都行；终端里不会再打印别的，
+  服务端的输出都写进 `24_LVGL/out/bridge/bridge.log`），插件不用重开，3 秒内自己连上。
+- **这边调用报 `Desktop Bridge plugin is not connected` / `No files connected`**：服务端在跑，但 Figma 里没有运行着的插件
+  （Figma 重开过、换过文件，插件都会关掉）。在 Figma 里运行插件，0～2 秒连上。
+
+两头都开着的时候都是 0～2 秒连上：`24_LVGL/out/bridge/bridge.log` 里服务端起过 78 次，插件运行着的 72 次全连上了，没连上的几次都是另一头没开。
+
 ## 要守住的约定
 
 - **每次调用都显式写 `fileKey`，并先用 `figma_navigate` 把目标锁在「上位机」上。**桥接插件会同时连着几个文件
@@ -77,7 +102,8 @@ node D:/04_AI_worksapce/24_LVGL/figma-bridge/tools/bridge.js stop
 - **侧栏不显示串口连接状态**，那是顶栏的事；侧栏底部只有时钟。菜单项后面的状态标签（3 台、COM47、8 点……）保留。
 - **页头固定 46 高**（标题 + 说明）。页头右边没有控件时不放那一行——空的画框会停在默认的 100 高，页头就被撑高 54。
 - **内容把一页撑满**：最后一张是列表的卡片 `h: 'fill'`（空态居中；设备多了自己滚动），表单卡贴在它下面；两张卡并排时一样高。
-- **对话框在主区（侧栏右边）里水平、垂直都居中**，多高都居中（`Dialog` 里是一个透明的居中层）；写了 `y` 才按坐标放。
+- **对话框在整扇窗口（含侧栏、顶栏）里水平、垂直都居中**，多高都居中（`Dialog` 里是一个透明的居中层，铺满整个画板）；没有按坐标放的
+  写法（2026-12-12 用户定的，在此之前是在侧栏右边的主区里居中、比窗口中心偏右半个侧栏，"删除数据"那帧还贴着顶边 150）。
   按钮靠右，主操作在最右。
 - **串口日志区跟主题走**：浅色主题浅灰底（`surface/alt`）深色字，深色主题深灰底浅色字；时间灰、发送蓝、接收绿、警告红。
   设备发来的文字帧（`20xx-` 开头的一行）后面空一行，别的行不空（用户 2026-11-27 定的；2026-12-04 推进 Figma）。

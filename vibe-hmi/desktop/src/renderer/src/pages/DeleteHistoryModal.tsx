@@ -168,8 +168,6 @@ export function DeleteHistoryModal({
       open={open}
       onClose={onClose}
       width={allDevices ? 560 : 520}
-      // 删某台设备的历史数据：框贴着上面一点（设计稿里离顶边 150）
-      top={allDevices ? undefined : 150}
       tone="warning"
       title={allDevices ? '按时间段清理数据' : '删除历史数据'}
       testId="delete-history-dialog"

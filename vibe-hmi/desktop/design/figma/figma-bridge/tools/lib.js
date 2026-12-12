@@ -558,23 +558,21 @@ function Page(o) {
 
 /**
  * 对话框(连同遮罩):盖在页面上的两层,加在 Page 的 overlay 里。
- * 默认在主区(侧栏右边)里水平、垂直都居中——用一个透明的大画框做居中层,对话框多高都自动居中;
- * 写了 y 就按坐标放(顶边贴着 y)。areaX / areaW / areaH 是居中那块区域(默认侧栏右边的整块主区)。
+ * 在整扇窗口(含侧栏、顶栏)里水平、垂直都居中——用一个透明的大画框做居中层,对话框多高都自动居中(2026-12-12 用户定的;
+ * 在此之前是在侧栏右边的主区里居中,比窗口中心偏右半个侧栏)。areaH 是画板的高度(默认 800;组件样张那一帧更高)。
  */
 function Dialog(o) {
+  const height = o.areaH || 800;
   const width = o.w || 520;
   const tone = o.tone ? TONE[o.tone] : null;
-  const scrim = { type: 'rect', name: '遮罩', x: 0, y: 0, w: 1280, h: o.areaH || 800, fill: C.scrim, opacity: 0.4 };
+  const scrim = { type: 'rect', name: '遮罩', x: 0, y: 0, w: 1280, h: height, fill: C.scrim, opacity: 0.4 };
   const box = Col([
     Row([o.icon ? Icon(o.icon, 20, tone ? tone.color : C.primary) : null, T(o.title, { style: 'title', name: '标题' })], { name: '标题行', gap: 10, crossAlign: 'center' }),
     ...[].concat(o.body || []).filter(Boolean),
     // 按钮靠右、主操作在最右:这一行要撑满宽度,不写 w 就只有按钮那么宽,会贴在左边
     Row(o.buttons || [], { name: '按钮行', w: 'fill', gap: 12, align: 'end', crossAlign: 'center' }),
   ], { name: o.name || '对话框', w: width, h: 'hug', padding: 24, gap: 16, fill: C.surface, radius: 'radius/md', clip: false });
-  if (o.y != null) return [scrim, Object.assign(box, { x: Math.round((1280 - width) / 2), y: o.y })];
-  const areaX = o.areaX == null ? 240 : o.areaX;
-  const areaW = o.areaW == null ? 1280 - areaX : o.areaW;
-  return [scrim, { name: '居中层', layout: 'vertical', x: areaX, y: 0, w: areaW, h: o.areaH || 800, fill: null, align: 'center', crossAlign: 'center', children: [box] }];
+  return [scrim, { name: '居中层', layout: 'vertical', x: 0, y: 0, w: 1280, h: height, fill: null, align: 'center', crossAlign: 'center', children: [box] }];
 }
 
 /* ---------------- 假数据 ---------------- */

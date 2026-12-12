@@ -49,7 +49,7 @@ export default function App() {
 
   return (
     // autoInsertSpace: 组件库默认会在两个字的按钮中间插一个空格（"删 除"），关掉，文字按写的那样显示
-    // modal.centered: 对话框垂直居中（水平方向在 styles.css 里往右挪了半个导航栏，落在主区正中）
+    // modal.centered: 对话框在整扇窗口里垂直居中（水平方向组件库默认就是居中：左右、上下都以整扇窗口为准，2026-12-12 用户定的）
     // wave: 点按钮时从按钮边上一圈圈晕开的水波纹，设计稿里没有，关掉（也省得它一直重画）
     // select: 所有下拉框右边的箭头换成设计稿用的线稿图标
     <ConfigProvider

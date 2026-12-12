@@ -76,14 +76,11 @@
   /* 外壳的尺寸：导航栏展开 / 收起的宽度、顶栏高度 */
   --sidebar-width: 240px;
   --topbar-height: 56px;
-  /* 对话框在导航栏右边的主区里居中：从窗口正中往右挪半个导航栏 */
-  --modal-shift: 120px;
 }
 
 /* 导航栏收起时：<html data-sidebar="collapsed">（App.tsx 设） */
 :root[data-sidebar='collapsed'] {
   --sidebar-width: 64px;
-  --modal-shift: 32px;
 }
 
 .dark {
@@ -910,10 +907,9 @@
  * 对话框是挂在 body 下面的（不在 #root 里面），管它的规则要用 body 起头。
  */
 
-/* 对话框在导航栏右边的主区里水平居中（垂直居中由 ConfigProvider 的 modal.centered 管） */
-body .ant-modal {
-  left: var(--modal-shift);
-}
+/* 对话框不在这里定位：左右是组件库的默认（在整扇窗口里居中，连同左侧导航栏一起算），上下是 ConfigProvider 的 modal.centered。
+ * 2026-12-12 用户定的：所有的框都在这同一个位置，没有例外。别再往右挪——在此之前是按导航栏右边的主区居中（偏右半个导航栏），
+ * 用户看着觉得不居中 */
 
 body .ant-modal-title,
 body .ant-modal-confirm-title {
@@ -930,11 +926,6 @@ body .hmi-dialog .ant-modal-content {
 
 body .hmi-dialog .ant-modal-body {
   padding: 0;
-}
-
-/* 贴着上面的那种（删历史数据）：在整扇窗口里水平居中，不往右挪 */
-body .ant-modal.hmi-dialog-at-top {
-  left: 0;
 }
 
 /* 卡片：一圈细边（线的颜色）、圆角 10。卡头上 14、左右 20，至少 32 高（放得下小号按钮），标题 14 粗；

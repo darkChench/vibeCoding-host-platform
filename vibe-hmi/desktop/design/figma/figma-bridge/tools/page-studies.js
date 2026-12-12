@@ -176,7 +176,7 @@ const content = {
 };
 const components = { name: 'S00_组件', note: '按钮:一页只放一个 primary;工具行用 sm 小号。顶栏最左是收起 / 展开菜单。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。', w: 1280, h: 1325, layout: 'none', fill: C.bg, children: [Object.assign({}, content, { x: 0, y: 0 })] };
 const dialogSample = Object.assign({}, components, {
-  name: 'S00_组件.对话框', note: '对话框:遮罩 40%,宽 520(报文类 640),在主区(侧栏右边)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右。',
+  name: 'S00_组件.对话框', note: '对话框:遮罩 40%,宽 520(报文类 640),在整扇窗口(含侧栏、顶栏)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右。',
   children: [Object.assign({}, content, { x: 0, y: 0 })].concat(Dialog({
     title: '删除 2 个设备？', icon: 'alert', tone: 'danger', areaH: 1325,
     body: [

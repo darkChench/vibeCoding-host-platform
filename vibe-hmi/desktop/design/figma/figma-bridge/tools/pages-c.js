@@ -36,8 +36,9 @@ function history() {
     name: '09_历史数据', note: '上面是查询条件(时间范围、设备、点位在一行；查询是主操作)，下面的曲线卡占满剩下的高度，图例在卡片自己的工具行里。',
     body: [queryCard, Card({ title: '趋势曲线', tag: Tag('360 条'), h: 'fill', gap: 12, children: [trendLegend, historyChart(950, 318)] })],
   }));
+  // 位置和别的对话框一样(在整扇窗口里居中);2026-12-12 之前是贴着上面放的(离顶边 150)
   const deleteDialog = Dialog({
-    title: '删除历史数据', icon: 'alert', tone: 'warning', w: 520, y: 150,
+    title: '删除历史数据', icon: 'alert', tone: 'warning', w: 520,
     body: [
       Row([L.Icon('alert', 16, C.warning), T('选择设备和时间范围，删除后不可恢复。', { color: C.warning })], { name: '提示', w: 'fill', padding: [10, 12], gap: 8, crossAlign: 'center', fill: C.warningSoft, radius: 'radius/sm' }),
       choice('设备', '变送器1', { labelW: 88 }),
