@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from .. import history_db, paths
-from ..store import DEFAULT_POLICY, store
+from ..store import DEFAULT_POLICY, _parse_addr, store
 from ..serial.serial_manager import serial_manager
 from . import assistant, gw, maintenance, model_config, rpc
 from .poller import Poller
@@ -85,6 +85,16 @@ def _number_or_text(value: Any) -> Any:
     except ValueError:
         return text
     return int(number) if number.is_integer() else number
+
+
+def _address_value(address: Any) -> int | None:
+    """参数地址换算成整数：十进制 1000 和 16 进制 0x03E8 是同一个地址。解析不了算 None"""
+    if not isinstance(address, str):
+        return None
+    try:
+        return _parse_addr(address)
+    except ValueError:
+        return None
 
 
 def _required_id(params: dict, key: str = "device_id") -> str:
@@ -380,6 +390,9 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             raise rpc.RpcError("设备不存在，可能已经被删除")
         for device_id in value:
             store.delete_device(device_id)
+        # 被删的设备可能和别的设备关联着参数：组里只剩一台时，剩下那一份的关联自动去掉
+        if store.prune_links():
+            store.save_params()
         # 正在轮询的设备被删了：停下来，下一轮就找不到它的参数了
         if poller.snapshot()["device_id"] in value:
             poller.stop()
@@ -396,7 +409,11 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             items = list(store._cur_params(device_id))
         else:
             items = [p for p in store._cur_params(device_id) if p.get("category") == category]
-        return {"params": items}
+        # 每条带上 link_devices：还和哪些设备关联着（同一条定义在别的哪些设备上也有）；没关联的是空列表
+        names = {d["id"]: d["name"] for d in store.devices}
+        owner = device_id or store.current_device_id
+        return {"params": [dict(p, link_devices=[names.get(d, d) for d, _ in store.linked_members(p["link"], exclude=owner)])
+                           if p.get("link") else dict(p, link_devices=[]) for p in items]}
 
     def _clean_param(data: dict) -> dict:
         """把界面交上来的参数定义整理成存进 params.json 的样子：字段齐全，数字是数字"""
@@ -420,9 +437,26 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             "desc": _text(data, "desc"),
         }
 
+    def _linked_conflicts(data: dict, siblings: list) -> dict | None:
+        """改一条关联着的参数之前，在关联着的每台设备上查名字和地址（把它们自己那一份排除在外）。
+        siblings 是 store.linked_members 的结果。有一台冲突就返回 {"devices": [设备名…], "errors": {字段: "在「设备名」上：原因"}}"""
+        names = {d["id"]: d["name"] for d in store.devices}
+        errors: dict[str, str] = {}
+        devices: list[str] = []
+        for device_id, position in siblings:
+            checked = store.validate_param(data, device_id=device_id,
+                                           exclude_name=store.params[device_id][position]["name"])
+            if checked["ok"]:
+                continue
+            devices.append(names.get(device_id, device_id))
+            for field, reason in checked["errors"].items():
+                errors.setdefault(field, f"在「{names.get(device_id, device_id)}」上：{reason}")
+        return {"devices": devices, "errors": errors} if errors else None
+
     def param_save(params: dict) -> dict:
         """新增或修改一条参数定义。给了 original_name 就是修改那一条（可以顺便改名）。
-        校验不过不抛异常，返回 ok: False 和每个字段的原因，界面好标在表单上"""
+        校验不过不抛异常，返回 ok: False 和每个字段的原因，界面好标在表单上。
+        改的是一条关联着的参数时，关联着的别的设备上那一份一起改（返回 linked_devices 是哪几台）"""
         device_id = _required_id(params)
         data = params.get("param")
         if not isinstance(data, dict):
@@ -438,12 +472,27 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         if not checked["ok"]:
             return {"ok": False, "errors": checked["errors"]}
         cleaned = _clean_param(data)
+        # 这一条关联着别的设备（同一条定义）：改它，那些设备上的那一份一起改。先在每一台上查名字和地址，
+        # 有一台冲突就整次不保存（照寄存器管理系统改寄存器的做法）
+        link = current[index].get("link") if index is not None else None
+        siblings = store.linked_members(link, exclude=device_id) if link else []
+        conflicts = _linked_conflicts(data, siblings)
+        if conflicts:
+            return {"ok": False, "errors": conflicts["errors"], "conflict_devices": conflicts["devices"]}
+        names = {d["id"]: d["name"] for d in store.devices}
+        for other_id, position in siblings:
+            store.params[other_id][position] = dict(cleaned, link=link)
+        if link:
+            cleaned["link"] = link
         if index is None:
             current.append(cleaned)
         else:
             current[index] = cleaned
         store.save_params()
-        return {"ok": True, "param": cleaned}
+        result = {"ok": True, "param": cleaned}
+        if siblings:
+            result["linked_devices"] = [names.get(d, d) for d, _ in siblings]
+        return result
 
     def param_delete(params: dict) -> dict:
         device_id = _required_id(params)
@@ -454,7 +503,10 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         kept = [p for p in current if p["name"] not in names]
         removed = len(current) - len(kept)
         if removed:
+            # 删的只是这台设备上的那一份，关联着的别的设备不动；组里只剩一台时，剩下那一份的关联自动去掉
+            gone_links = [p["link"] for p in current if p["name"] in names and p.get("link")]
             current[:] = kept
+            store.prune_links(gone_links)
             store.save_params()
         return {"removed": removed}
 
@@ -480,6 +532,121 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         current[first], current[second] = current[second], current[first]
         store.save_params()
         return {"moved": True}
+
+    def param_candidates(params: dict) -> dict:
+        """可以关联到某台设备的参数：别的设备上的每一条定义（关联着的几份算一条），按设备表的顺序。
+        每条带着它已经在哪些设备上（devices），以及能不能加到这台设备上——名字或地址在这台设备上已被占用的不能加
+        （conflict：{field, text}）；已经在这台设备上的定义不列"""
+        device_id = _required_id(params)
+        mine = store._cur_params(device_id)
+        by_name = {p["name"] for p in mine}
+        by_address = {}
+        for p in mine:
+            value = _address_value(p.get("address"))
+            if value is not None:
+                by_address.setdefault(value, p)
+        names = {d["id"]: d["name"] for d in store.devices}
+        candidates, seen = [], set()
+        for device in store.devices:
+            other_id = device["id"]
+            if other_id == device_id:
+                continue
+            for p in store.params.get(other_id, []):
+                link = p.get("link")
+                key = ("link", link) if link else ("own", other_id, p["name"])
+                if key in seen:
+                    continue
+                seen.add(key)
+                members = [d for d, _ in store.linked_members(link)] if link else [other_id]
+                if device_id in members:
+                    continue  # 这条定义已经在这台设备上了
+                conflict = None
+                value = _address_value(p.get("address"))
+                if p["name"] in by_name:
+                    conflict = {"field": "name", "text": f"名字已被本设备的 {p['name']} 占用"}
+                elif value is not None and value in by_address:
+                    conflict = {"field": "address",
+                                "text": f"和 {by_address[value]['name']}（{by_address[value]['address']}）地址重叠"}
+                candidates.append({"param": dict(p), "devices": [{"id": d, "name": names.get(d, d)} for d in members],
+                                   "conflict": conflict})
+        return {"candidates": candidates}
+
+    def param_link(params: dict) -> dict:
+        """把别的设备上的参数关联到这台设备，一次可以多条。关联后是同一条定义：以后在任何一台设备上改了它，
+        关联着的设备一起变。要么全加、要么全不加——选中的有一条在这台设备上名字或地址被占用，就一条都不加，
+        并说清是哪一条（照寄存器管理系统"添加寄存器"的做法）。
+        items：[{device_id, name}]，每项指明"哪台设备上的哪个参数"；同一条定义选了两次算一次；已经在这台设备上的跳过"""
+        device_id = _required_id(params)
+        items = params.get("items")
+        if not isinstance(items, list) or not items or any(not isinstance(i, dict) for i in items):
+            raise rpc.invalid_params("items 必须是非空的列表，每项是 {device_id, name}")
+        names = {d["id"]: d["name"] for d in store.devices}
+        picked, skipped, seen = [], [], set()
+        for item in items:
+            source_id, name = _text(item, "device_id"), _text(item, "name")
+            position = next((i for i, p in enumerate(store.params.get(source_id, [])) if p["name"] == name), None)
+            if position is None:
+                raise rpc.RpcError(f"要关联的参数不存在：{names.get(source_id, source_id)} 的 {name}，可能已经被删除")
+            source = store.params[source_id][position]
+            link = source.get("link")
+            key = ("link", link) if link else ("own", source_id, name)
+            if key in seen:
+                continue
+            seen.add(key)
+            members = [d for d, _ in store.linked_members(link)] if link else [source_id]
+            if device_id in members:
+                skipped.append(name)
+            else:
+                picked.append((source, names.get(source_id, source_id)))
+        # 冲突：先和这台设备上已有的比，再和选中的几条之间比。这里只查不改，查完了才动参数表
+        mine = store._cur_params(device_id)
+        taken_names = {p["name"]: "" for p in mine}  # 名字 → 占着它的那条是不是选中的（是就写它来自哪台设备）
+        taken_addresses = {}  # 地址 → (占着它的参数名, 同上)
+        for p in mine:
+            value = _address_value(p.get("address"))
+            if value is not None:
+                taken_addresses.setdefault(value, (p["name"], ""))
+        problems = []
+        for source, source_name in picked:
+            label = f"{source['name']}（{source_name}）"
+            address = _address_value(source.get("address"))
+            if source["name"] in taken_names:
+                where = "这台设备上已有" if not taken_names[source["name"]] else "选中的另一条（来自" + taken_names[source["name"]] + "）"
+                problems.append(f"{label}：名字和{where}的参数相同")
+            elif address is not None and address in taken_addresses:
+                holder, holder_from = taken_addresses[address]
+                where = "这台设备上已有" if not holder_from else "选中的另一条（来自" + holder_from + "）"
+                problems.append(f"{label}：地址和{where}的 {holder} 相同")
+            else:
+                taken_names[source["name"]] = source_name
+                if address is not None:
+                    taken_addresses[address] = (source["name"], source_name)
+        if problems:
+            return {"ok": False, "problems": problems}
+        added = []
+        for source, _ in picked:
+            link = source.get("link")
+            if not link:
+                # 源参数原来是自己一条：给它和新的这一份同一个关联组号
+                link = store.next_link()
+                source["link"] = link
+            mine.append(dict(source, link=link))
+            added.append(mine[-1])
+        store.save_params()
+        return {"ok": True, "added": added, "skipped": skipped}
+
+    def param_unlink(params: dict) -> dict:
+        """解除一条参数的关联：这台设备上的那一份改成独立的一份，别的设备不动。
+        组里只剩一台时，剩下那一份的关联也一起去掉（它已经没有关联的对象了）"""
+        device_id = _required_id(params)
+        name = _text(params, "name")
+        target = next((p for p in store._cur_params(device_id) if p["name"] == name), None)
+        if target is None:
+            raise rpc.RpcError("要解除关联的参数不存在，可能已经被删除")
+        if target.get("link"):
+            store.prune_links([target.pop("link")])
+            store.save_params()
+        return {"ok": True, "param": dict(target)}
 
     # ===== 历史数据 =====
     def _time_range(params: dict, required: bool) -> tuple[str | None, str | None]:
@@ -905,6 +1072,9 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         "param.save": param_save,
         "param.delete": param_delete,
         "param.move": param_move,
+        "param.candidates": param_candidates,
+        "param.link": param_link,
+        "param.unlink": param_unlink,
         "policy.get": policy_get,
         "policy.update": policy_update,
         "policy.set_retention": policy_set_retention,

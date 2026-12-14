@@ -219,6 +219,182 @@ class TestParams:
         assert _error(config, "param.move", device_id="dev-001", name="temperature", direction="left").code == rpc.INVALID_PARAMS
 
 
+class TestParamLinks:
+    """参数关联：从别的设备把已有的参数关联过来。关联后是同一条定义——改一处，关联着的设备一起变
+    （2026-12-14 用户定的，做法照寄存器管理系统里"寄存器关联多个产品"）"""
+
+    # 夹具要显式传进来：辅助方法自己拿不到
+    def _add(self, config, name):
+        return _call(config, "device.add", name=name, slave_id=2)["device"]["id"]
+
+    def _names(self, config, device_id):
+        return [p["name"] for p in _call(config, "param.list", device_id=device_id)["params"]]
+
+    def _find(self, config, device_id, name):
+        return next(p for p in _call(config, "param.list", device_id=device_id)["params"] if p["name"] == name)
+
+    def test_candidates_are_the_definitions_on_other_devices(self, config):
+        second = self._add(config, "2 号")
+
+        result = _call(config, "param.candidates", device_id=second)
+
+        # 别的设备上的每一条，按设备表的顺序；空设备上没有名字或地址被占，都能加
+        assert [c["param"]["name"] for c in result["candidates"]] == ["temperature", "pressure", "sample_period", "device_addr"]
+        assert all(c["devices"] == [{"id": "dev-001", "name": "设备1"}] for c in result["candidates"])
+        assert all(c["conflict"] is None for c in result["candidates"])
+        # 自己设备上的不列
+        assert _call(config, "param.candidates", device_id="dev-001")["candidates"] == []
+
+    def test_link_copies_the_definition_and_marks_both_sides(self, config):
+        second = self._add(config, "2 号")
+
+        result = _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+
+        assert result["ok"] is True and len(result["added"]) == 1 and result["skipped"] == []
+        source, copy = self._find(config, "dev-001", "temperature"), self._find(config, second, "temperature")
+        assert source["link"] == copy["link"] == "lk-0001"
+        definition = lambda p: {k: v for k, v in p.items() if k not in ("link", "link_devices")}
+        assert definition(copy) == definition(source)
+        assert copy["link_devices"] == ["设备1"] and source["link_devices"] == ["2 号"]
+        saved = config.read("params.json")
+        assert saved["dev-001"][0]["link"] == saved[second][0]["link"] == "lk-0001"
+        # 没关联的参数不带 link 字段（旧数据、旧界面都兼容），link_devices 是空列表
+        assert "link" not in saved["dev-001"][1] and self._find(config, "dev-001", "pressure")["link_devices"] == []
+
+    def test_editing_one_copy_updates_every_linked_device(self, config):
+        second, third = self._add(config, "2 号"), self._add(config, "3 号")
+        item = {"device_id": "dev-001", "name": "temperature"}
+        _call(config, "param.link", device_id=second, items=[item])
+        _call(config, "param.link", device_id=third, items=[item])
+        assert self._find(config, second, "temperature")["link_devices"] == ["设备1", "3 号"]
+
+        result = _call(config, "param.save", device_id=second, original_name="temperature",
+                       param=dict(PARAM, name="temp", display="温度2", address="100", decimals=3, min="", max=""))
+
+        assert result["ok"] is True and result["linked_devices"] == ["设备1", "3 号"]
+        for device_id in ("dev-001", second, third):
+            assert self._names(config, device_id)[0] == "temp"
+            edited = self._find(config, device_id, "temp")
+            assert (edited["address"], edited["decimals"], edited["display"]) == ("100", 3, "温度2")
+        saved = config.read("params.json")
+        assert saved["dev-001"][0]["address"] == saved[third][0]["address"] == "100"
+
+    def test_edit_is_rejected_if_it_would_clash_on_a_linked_device(self, config):
+        second = self._add(config, "2 号")
+        _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+
+        # 改 2 号上那一份的地址，撞上设备1 的 pressure（0x0002）：在 2 号上查不出来，到设备1 上才冲突
+        result = _call(config, "param.save", device_id=second, original_name="temperature", param=dict(PARAM, address="2"))
+
+        assert result["ok"] is False and result["conflict_devices"] == ["设备1"]
+        assert "设备1" in result["errors"]["address"] and "pressure" in result["errors"]["address"]
+        assert self._find(config, "dev-001", "temperature")["address"] == self._find(config, second, "temperature")["address"] == "0x0000"
+        assert config.read("params.json")[second][0]["address"] == "0x0000"
+
+    def test_link_is_all_or_nothing(self, config):
+        second = self._add(config, "2 号")
+        # 2 号上自己先加一条，地址和 temperature 是同一个（0x0000 的十进制写法）
+        _call(config, "param.save", device_id=second, param=dict(PARAM, name="rh", address="0"))
+
+        result = _call(config, "param.link", device_id=second,
+                       items=[{"device_id": "dev-001", "name": "temperature"}, {"device_id": "dev-001", "name": "pressure"}])
+
+        # pressure 本身能加，但选中的里有一条加不了就全都不加
+        assert result["ok"] is False and len(result["problems"]) == 1
+        assert "temperature" in result["problems"][0] and "rh" in result["problems"][0]
+        assert self._names(config, second) == ["rh"] and "link" not in self._find(config, "dev-001", "temperature")
+
+    def test_two_selected_definitions_may_not_clash_with_each_other(self, config):
+        second, third = self._add(config, "2 号"), self._add(config, "3 号")
+        _call(config, "param.save", device_id=third, param=dict(PARAM, name="temperature", address="500"))  # 另一条同名的
+
+        result = _call(config, "param.link", device_id=second,
+                       items=[{"device_id": "dev-001", "name": "temperature"}, {"device_id": third, "name": "temperature"}])
+
+        assert result["ok"] is False and "名字" in result["problems"][0]
+        assert self._names(config, second) == []
+
+    def test_same_definition_twice_and_already_linked_are_skipped(self, config):
+        second, third = self._add(config, "2 号"), self._add(config, "3 号")
+        _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+
+        # 同一条定义从两台设备上各选一次算一次
+        result = _call(config, "param.link", device_id=third,
+                       items=[{"device_id": "dev-001", "name": "temperature"}, {"device_id": second, "name": "temperature"},
+                              {"device_id": "dev-001", "name": "pressure"}])
+        assert [p["name"] for p in result["added"]] == ["temperature", "pressure"] and result["skipped"] == []
+        # 已经在这台设备上的定义再选一次：跳过
+        result = _call(config, "param.link", device_id=third, items=[{"device_id": "dev-001", "name": "temperature"}])
+        assert result["added"] == [] and result["skipped"] == ["temperature"]
+        assert self._find(config, second, "temperature")["link_devices"] == ["设备1", "3 号"]
+
+    def test_candidates_show_conflicts_and_hide_definitions_already_on_the_device(self, config):
+        second = self._add(config, "2 号")
+        _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+        _call(config, "param.save", device_id=second, param=dict(PARAM, name="flow", address="2"))  # 地址占了 pressure 的
+        _call(config, "param.save", device_id=second, param=dict(PARAM, name="sample_period", address="900"))  # 名字占了一条的
+
+        result = _call(config, "param.candidates", device_id=second)
+
+        by_name = {c["param"]["name"]: c for c in result["candidates"]}
+        assert list(by_name) == ["pressure", "sample_period", "device_addr"]  # temperature 已经在这台设备上了
+        assert by_name["pressure"]["conflict"] == {"field": "address", "text": "和 flow（2）地址重叠"}
+        assert by_name["sample_period"]["conflict"]["field"] == "name"
+        assert by_name["device_addr"]["conflict"] is None
+
+    def test_unlink_makes_this_copy_independent(self, config):
+        second = self._add(config, "2 号")
+        _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+
+        result = _call(config, "param.unlink", device_id=second, name="temperature")
+
+        assert result["ok"] is True and "link" not in result["param"]
+        # 组里只剩设备1 一台：它那一份的关联也去掉，变回普通的参数
+        assert self._find(config, "dev-001", "temperature")["link_devices"] == []
+        _call(config, "param.save", device_id=second, original_name="temperature", param=dict(PARAM, name="temperature", decimals=4))
+        assert self._find(config, "dev-001", "temperature")["decimals"] == 1
+        saved = config.read("params.json")
+        assert all("link" not in p for params in saved.values() for p in params)
+
+    def test_unlinking_the_middle_device_keeps_the_others_linked(self, config):
+        second, third = self._add(config, "2 号"), self._add(config, "3 号")
+        item = {"device_id": "dev-001", "name": "temperature"}
+        _call(config, "param.link", device_id=second, items=[item])
+        _call(config, "param.link", device_id=third, items=[item])
+
+        _call(config, "param.unlink", device_id=second, name="temperature")
+
+        assert "link" not in self._find(config, second, "temperature")
+        assert self._find(config, "dev-001", "temperature")["link_devices"] == ["3 号"]
+        assert self._find(config, third, "temperature")["link_devices"] == ["设备1"]
+
+    def test_deleting_only_touches_that_device(self, config):
+        second, third = self._add(config, "2 号"), self._add(config, "3 号")
+        _call(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "temperature"}])
+
+        # 删这台设备上的那一份：设备1 上的留着，关联自动去掉（组里只剩它一台）
+        assert _call(config, "param.delete", device_id=second, names=["temperature"]) == {"removed": 1}
+        assert self._find(config, "dev-001", "temperature")["link_devices"] == []
+        # 删设备也一样
+        _call(config, "param.link", device_id=third, items=[{"device_id": "dev-001", "name": "pressure"}])
+        assert _call(config, "device.delete", ids=[third])["deleted"] == 1
+        assert self._find(config, "dev-001", "pressure")["link_devices"] == []
+
+    def test_errors(self, config):
+        second = self._add(config, "2 号")
+        item = {"device_id": "dev-001", "name": "temperature"}
+
+        assert "设备不存在" in str(_error(config, "param.candidates", device_id="nope"))
+        assert _error(config, "param.link", device_id=second, items=[]).code == rpc.INVALID_PARAMS
+        assert _error(config, "param.link", device_id=second, items=["x"]).code == rpc.INVALID_PARAMS
+        assert "设备不存在" in str(_error(config, "param.link", device_id="nope", items=[item]))
+        assert "不存在" in str(_error(config, "param.link", device_id=second, items=[{"device_id": "dev-001", "name": "nope"}]))
+        assert "不存在" in str(_error(config, "param.unlink", device_id=second, name="nope"))
+        # 没关联的参数也能调解除关联：什么都不变
+        assert _call(config, "param.unlink", device_id="dev-001", name="pressure")["ok"] is True
+        assert self._names(config, "dev-001") == ["temperature", "pressure", "sample_period", "device_addr"]
+
+
 def _seed_alarms():
     old = history_db.insert_alarm("dev-001", "压力接近上限", "预警", "2026-07-17 10:23:45.000")
     new = history_db.insert_alarm("dev-001", "备用终端离线", "提示", "2026-07-17 11:00:00.000")

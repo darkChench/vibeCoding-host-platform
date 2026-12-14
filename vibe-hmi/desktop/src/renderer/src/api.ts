@@ -61,17 +61,30 @@ export interface ParamDef {
   min: number | string
   max: number | string
   desc: string
+  /** 关联组号：和别的设备上的参数是"同一条定义"（在任何一台设备上改了，关联着的设备一起变）。没关联的没有这个字段 */
+  link?: string
+  /** 还和哪些设备关联着（设备名）；没关联是空列表。后台返回时带上，不存盘 */
+  link_devices?: string[]
 }
 
-/** 新增、修改参数时交给后台的内容：和 ParamDef 相同，只是数字可以写成字符串，没填的可以是 null */
-export type ParamInput = Omit<ParamDef, 'decimals' | 'min' | 'max'> & {
+/** 新增、修改参数时交给后台的内容：和 ParamDef 相同，只是数字可以写成字符串，没填的可以是 null；关联（link）不交给表单管 */
+export type ParamInput = Omit<ParamDef, 'decimals' | 'min' | 'max' | 'link' | 'link_devices'> & {
   decimals?: number | string | null
   min?: number | string | null
   max?: number | string | null
 }
 
-/** 保存参数时校验没过：每个有问题的字段和原因 */
-export type ParamRejection = { ok: false; errors: Record<string, string> }
+/** 挑选框里的一行：别的设备上的一条定义，带着它已经挂在哪几台、能不能加到这台设备上 */
+export interface ParamCandidate {
+  param: ParamDef
+  /** 这条定义已经挂在哪些设备上 */
+  devices: { id: string; name: string }[]
+  /** 不能加的原因（名字或地址在这台设备上已被占用）；能加是 null */
+  conflict: { field: string; text: string } | null
+}
+
+/** 保存参数时校验没过：每个有问题的字段和原因。改的是关联着的参数、在别的设备上冲突时，conflict_devices 是那几台的名字 */
+export type ParamRejection = { ok: false; errors: Record<string, string>; conflict_devices?: string[] }
 
 /** 离线判定策略 */
 export interface OfflinePolicy {
@@ -384,14 +397,26 @@ export const api = {
     /** 某设备的参数；category 给 "采样参数" / "配置参数" 就只返回那一类 */
     list: async (params: { device_id?: string; category?: string }) =>
       (await call<{ params: ParamDef[] }>('param.list', params)).params,
-    /** 新增一条参数定义；给了 originalName 就是修改那一条（可以顺便改名） */
+    /** 新增一条参数定义；给了 originalName 就是修改那一条（可以顺便改名）。改的是关联着的参数时，关联着的设备上那一份一起改
+     * （linked_devices 是跟着改的几台）；在其中某台上冲突就整次不保存 */
     save: (params: { device_id: string; param: ParamInput; original_name?: string }) =>
-      call<{ ok: true; param: ParamDef } | ParamRejection>('param.save', params),
+      call<{ ok: true; param: ParamDef; linked_devices?: string[] } | ParamRejection>('param.save', params),
     delete: async (params: { device_id: string; names: string[] }) =>
       (await call<{ removed: number }>('param.delete', params)).removed,
     /** 上移、下移一位。返回是否真的移动了（已经在头或尾就不算） */
     move: async (params: { device_id: string; name: string; direction: 'up' | 'down'; category?: string }) =>
-      (await call<{ moved: boolean }>('param.move', params)).moved
+      (await call<{ moved: boolean }>('param.move', params)).moved,
+    /** 可以关联到某台设备的参数：别的设备上的每一条定义（关联着的几份算一条）。每条带着它已在的设备和不能加的原因 */
+    candidates: async (params: { device_id: string }) =>
+      (await call<{ candidates: ParamCandidate[] }>('param.candidates', params)).candidates,
+    /** 把别的设备上的参数关联到这台设备（以后是同一条定义）。要么全加、要么全不加：有一条加不了就返回 problems */
+    link: (params: { device_id: string; items: { device_id: string; name: string }[] }) =>
+      call<
+        { ok: true; added: ParamDef[]; skipped: string[] } | { ok: false; problems: string[] }
+      >('param.link', params),
+    /** 解除一条参数的关联：这台设备上的那一份变成独立的，别的设备不动 */
+    unlink: async (params: { device_id: string; name: string }) =>
+      (await call<{ ok: true; param: ParamDef }>('param.unlink', params)).param,
   },
   policy: {
     get: () => call<{ policy: OfflinePolicy; defaults: OfflinePolicy }>('policy.get'),

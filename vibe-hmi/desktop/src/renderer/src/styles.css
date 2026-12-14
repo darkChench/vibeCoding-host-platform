@@ -52,6 +52,8 @@
   /* 线 */
   --color-line: #d5dae1;
   --color-line-strong: #c3cad4;
+  /* 更浅的一档线：顶栏下面那道分隔线（设计稿的 divider 令牌，2026-12-14 加的） */
+  --color-divider: #e4e8ed;
 
   /* 主色和它实心底上的字（主按钮的字、勾选框的对勾、AI 助手里用户说的话的气泡）。和 theme.ts 是同一个值，改要一起改 */
   --color-primary: #0b62a6;
@@ -73,9 +75,9 @@
   --color-rx: #17753a;
   --color-tx: #0b62a6;
 
-  /* 外壳的尺寸：导航栏展开 / 收起的宽度、顶栏高度 */
+  /* 外壳的尺寸：导航栏展开 / 收起的宽度、顶栏高度（2026-12-14 顶栏重做时从 56 改成 64） */
   --sidebar-width: 240px;
-  --topbar-height: 56px;
+  --topbar-height: 64px;
 }
 
 /* 导航栏收起时：<html data-sidebar="collapsed">（App.tsx 设） */
@@ -99,6 +101,7 @@
 
   --color-line: #333c48;
   --color-line-strong: #465164;
+  --color-divider: #2b3441;
 
   /* 深色底上主色是浅一点的蓝，实心底上放深色字（白字在上面看不清） */
   --color-primary: #4c9ae8;
@@ -343,29 +346,105 @@
     color: var(--color-fg-secondary);
   }
 
-  /* 顶栏：在主区的最上面。四样东西两端对齐、中间均分：收起菜单、连接状态、串口参数、右边的连接控件 */
+  /* 顶栏：在主区的最上面，每一页都有。64 高、纯白的底，下面一道极浅的分隔线（2026-12-14 按用户给的需求重做）。
+     左边是工作区入口（收起 / 展开菜单、工作区名）；右边三组从左到右：通信配置 | 连接状态 | 系统操作，组和组之间一道细线。
+     控件一律 36 高、圆角 6；组里间距 8。窗口很窄时中间那句串口参数不会把两组挤到一起（左边那一组能缩） */
   .topbar {
     display: flex;
     flex: none;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 16px;
     height: var(--topbar-height);
     padding: 0 24px;
+    background: var(--color-surface);
+    border-bottom: 1px solid var(--color-divider);
+  }
+
+  .topbar-left {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  /* 工作区名：窗口很窄、放不下的时候截断（那种宽度下导航栏展开着，产品名本来就在侧栏里） */
+  .topbar-workspace {
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .topbar-right {
     display: flex;
     flex: none;
     align-items: center;
+    gap: 12px;
+  }
+
+  .topbar-group {
+    display: flex;
+    align-items: center;
     gap: 8px;
   }
 
+  .topbar-divider {
+    flex: none;
+    width: 1px;
+    height: 20px;
+    background: var(--color-line);
+  }
+
+  /* 通信格式的只读标签（8N1）：和下拉框同高、同圆角、同细边，浅灰底、没有箭头 */
   .topbar-format {
-    font-size: 12px;
-    line-height: 18px;
-    color: var(--color-fg-secondary);
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    width: 56px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    background: var(--color-alt);
+    font-size: 14px;
+    line-height: 22px;
     white-space: nowrap;
+  }
+
+  /* 连接状态：圆点 + 文字，两种状态一样宽（连接、断开时右边的按钮不跳）。
+     未连接是浅灰底、次要色；已连接是成功色的浅底和字 */
+  .topbar-status {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 84px;
+    height: 36px;
+    border-radius: 6px;
+    background: var(--color-alt);
+    color: var(--color-fg-secondary);
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .topbar-status.is-on {
+    background: var(--color-success-soft);
+    color: var(--color-success);
+  }
+
+  .topbar-status-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   /* 图标按钮：36 见方的白底细边框，里面 18 的图标（次要色） */
@@ -424,29 +503,30 @@
     background: transparent;
   }
 
-  /* 胶囊：当前状态（连接了没有）。32 高、里面左右各 12、圆角 16、12 的粗体字 */
-  .pill {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: 16px;
-    font-size: 12px;
-    line-height: 18px;
-    font-weight: 700;
-    white-space: nowrap;
+  /* 没有底、没有边的 36 见方那一种：顶栏的三个图标按钮（收起 / 展开菜单、串口设置、主题）。
+     收起 / 展开菜单的图标是主色的——2026-12-14 照用户另一个项目「寄存器管理系统」改的，用户定的；
+     同一天下午顶栏重做成 64 高，为了和别的控件一样高，从 32 见方、16 号放大成 36 见方、18 号。
+     鼠标停上去浅灰底。要写在 .icon-btn:hover 的后面：优先级一样，靠先后分胜负 */
+  .icon-btn-ghost {
+    width: 36px;
+    height: 36px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--color-primary);
   }
 
-  .pill-ok {
-    background: var(--color-success-soft);
-    color: var(--color-success);
+  .icon-btn-ghost:hover {
+    background: var(--color-alt);
+    color: var(--color-primary);
   }
 
-  .pill-warn {
-    background: var(--color-warning-soft);
-    color: var(--color-warning);
+  /* 顶栏里次要色的两个图标按钮（串口设置、主题）：样子同上，图标是次要色，停上去变正文色 */
+  .icon-btn-ghost.icon-btn-muted {
+    color: var(--color-fg-secondary);
+  }
+
+  .icon-btn-ghost.icon-btn-muted:hover {
+    color: var(--color-fg);
   }
 
   /* 页头：标题（18 粗）+ 一句说明，右边是这一页的常用控件 */
@@ -985,12 +1065,17 @@ body .hmi-dialog .ant-modal-body {
  * 行下面一道细线，最后一行不画。行高默认 40；设计稿里个别表更矮或更高，给表格加 rows-36 / rows-44 / rows-48。
  * 内边距写在变量里：--row-pad = (行高 − 18) ÷ 2
  */
-/* 组件库把 className 挂在整个表格的外层包裹上（不是 .ant-table），行高的类也写在外层 */
-#root .ant-table-wrapper {
+/* 组件库把 className 挂在整个表格的外层包裹上（不是 .ant-table），行高的类也写在外层。
+   参数关联的挑选框在对话框里（挂在 body 下，#root 开头的选择器管不到），下面表格的规则都带上它那一份。
+   对话框那一份要写到 body .ant-modal.hmi-dialog .ant-table-wrapper …：组件库给小号表格的规则是四个类，
+   只写 body .hmi-dialog …（三个类）会被它盖掉，而且它排在后面 */
+#root .ant-table-wrapper,
+body .ant-modal.hmi-dialog .ant-table-wrapper {
   --row-pad: 11px;
 }
 
-#root .rows-36 {
+#root .rows-36,
+body .ant-modal.hmi-dialog .rows-36 {
   --row-pad: 9px;
 }
 
@@ -1002,13 +1087,16 @@ body .hmi-dialog .ant-modal-body {
   --row-pad: 15px;
 }
 
-#root .ant-table {
+#root .ant-table,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table {
   font-size: 12px;
   line-height: 18px;
 }
 
 #root .ant-table-thead > tr > th,
-#root .ant-table-thead > tr > td {
+#root .ant-table-thead > tr > td,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-thead > tr > th,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-thead > tr > td {
   height: 36px;
   padding: 0 12px;
   border-bottom: 0;
@@ -1018,28 +1106,79 @@ body .hmi-dialog .ant-modal-body {
   white-space: nowrap;
 }
 
-#root .ant-table-tbody > tr > td {
+#root .ant-table-tbody > tr > td,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-tbody > tr > td {
   padding: var(--row-pad) 12px;
   border-bottom: 1px solid var(--color-line);
 }
 
-#root .ant-table-tbody > tr:last-child > td {
+#root .ant-table-tbody > tr:last-child > td,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-tbody > tr:last-child > td {
   border-bottom: 0;
 }
 
 /* 勾选的行不变底色（设计稿里勾没勾只看勾选框） */
 #root .ant-table-tbody > tr.ant-table-row-selected > td,
-#root .ant-table-tbody > tr.ant-table-row-selected:hover > td {
+#root .ant-table-tbody > tr.ant-table-row-selected:hover > td,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected:hover > td {
   background: transparent;
 }
 
 /* 勾选框的格：勾选框的外层是行内元素、行高 22，会把行撑到 45。改成行内的弹性盒后它只有 18 高；
    顶边对齐——按基线排的话，它的基线在底边，行框会被撑回 22 */
-#root .ant-table .ant-checkbox-wrapper {
+#root .ant-table .ant-checkbox-wrapper,
+body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table .ant-checkbox-wrapper {
   display: inline-flex;
   align-items: center;
   line-height: 18px;
   vertical-align: top;
+}
+
+/* 参数关联的挑选框（pages/ParamLinkDialog.tsx）：表格最多露出表头加 7 行，多了在这层里滚动、表头吸顶。
+   高度取 294（36 + 6×37 + 36）：第 7 行下面那道线被裁掉，肉眼上看不出；这样对话框是 522 高（偶数），居中落在整像素上，
+   和设计稿导出的图能逐像素对上（295 的话对话框 523 高、落在半个像素上，导出图会少一行）。
+   滚动条平时看不见，鼠标停上去才出现（上面的全局样式）；这里不让它占表格的宽度——往右借 8 像素，滚动条画在对话框右边的留白里，
+   表格始终是满宽的（和设计稿一样）。scrollbar-gutter: stable：候选不到 7 行、不用滚的时候这 8 像素也留着，表格的宽度不变 */
+body .ant-modal.hmi-dialog .picker-table {
+  max-height: 294px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  margin-right: -8px;
+}
+
+body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+/* 挑选框的工具行：搜索框、来源设备下拉框和小号按钮一样是 32 高、12 的字（设计稿）。
+   组件库的小号输入框、下拉框默认只有 27 高、14 的字（主题里只把小号按钮调成了 32），这里改它用的那几个变量 */
+body .ant-modal.hmi-dialog .picker-toolbar .ant-input-affix-wrapper {
+  --ant-input-padding-block-sm: 6px;
+  --ant-input-padding-inline-sm: 10px;
+  --ant-input-input-font-size-sm: 12px;
+  line-height: 18px;
+}
+
+body .ant-modal.hmi-dialog .picker-toolbar .ant-input-affix-wrapper .ant-input {
+  line-height: 18px;
+}
+
+body .ant-modal.hmi-dialog .picker-toolbar .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+
+body .ant-modal.hmi-dialog .picker-toolbar .ant-select {
+  --ant-select-height: 32px;
+  --ant-select-font-size: 12px;
+  --ant-select-font-height: 18px;
+  --ant-select-line-height: 18px;
+}
+
+body .ant-modal.hmi-dialog .picker-toolbar .ant-select .ant-select-content {
+  line-height: 18px;
 }
 
 /* 放标签的格：行框跟着标签走（22），上下内边距各让出 2，行高不变 */
@@ -1417,6 +1556,20 @@ body .ant-segmented.trend-segmented .ant-segmented-group {
 body .ant-segmented.trend-segmented .ant-segmented-item-label {
   min-height: 28px;
   line-height: 28px;
+}
+
+/* "独立"开着时，后面三种多曲线的画法变灰、没有选中哪一片（还能点，点了就回到那一种；2026-12-14） */
+.trend-segmented.is-off {
+  opacity: 0.45;
+}
+
+/* 工具行最前面的"独立"按钮（每条曲线自己一张图，2026-12-14 用户提的）：平时就是次要按钮的样子；开着时主色浅底、主色的字 */
+body .ant-btn.trend-single.is-on,
+body .ant-btn.trend-single.is-on:hover,
+body .ant-btn.trend-single.is-on:focus,
+body .ant-btn.trend-single.is-on:active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
 }
 
 /* 图卡的两列网格，上下左右都隔 12；列数写在元素的 style 里 */

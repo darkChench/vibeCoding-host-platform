@@ -665,186 +665,253 @@
          "layout": "horizontal",
          "name": "顶栏",
          "w": "fill",
-         "h": 56,
+         "h": 64,
          "padding": [
           0,
           24
          ],
-         "gap": 12,
+         "gap": 16,
          "align": "spaceBetween",
          "crossAlign": "center",
+         "fill": "color/surface",
+         "stroke": "color/divider",
+         "strokeSides": "bottom",
          "children": [
           {
            "layout": "horizontal",
-           "name": "图标按钮/收起菜单",
-           "w": 36,
-           "h": 36,
-           "align": "center",
-           "crossAlign": "center",
-           "fill": "color/surface",
-           "stroke": "color/border",
-           "radius": "radius/sm",
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/menuFold",
-             "svg": "<path d=\"M4 6h16\"/><path d=\"M4 18h16\"/><path d=\"m10 9-3 3 3 3\"/><path d=\"M13 12h7\"/>",
-             "size": 18,
-             "color": "color/text/secondary"
-            }
-           ]
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接状态",
-           "h": 32,
-           "padding": [
-            0,
-            12
-           ],
-           "gap": 6,
-           "crossAlign": "center",
-           "fill": "color/success/soft",
-           "radius": 16,
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/circleCheck",
-             "svg": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>",
-             "size": 16,
-             "color": "color/success"
-            },
-            {
-             "type": "text",
-             "text": "COM47 已连接",
-             "style": "caption",
-             "weight": "bold",
-             "color": "color/success"
-            }
-           ]
-          },
-          {
-           "type": "text",
-           "text": "8 数据位 · 无校验 · 1 停止位",
-           "style": "caption",
-           "color": "color/text/secondary"
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接控件",
-           "gap": 8,
+           "name": "工作区入口",
+           "gap": 12,
            "crossAlign": "center",
            "children": [
             {
              "layout": "horizontal",
-             "name": "串口",
-             "w": 124,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "COM47",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "波特率",
-             "w": 96,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "9600",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "图标按钮/串口设置",
+             "name": "图标按钮/收起菜单",
              "w": 36,
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {
                "type": "icon",
-               "name": "图标/sliders",
-               "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+               "name": "图标/menuFold",
+               "svg": "<path d=\"M21 5.5H3\"/><path d=\"M21 12H11\"/><path d=\"M21 18.5H3\"/><path d=\"M6.83 13.456l-2.41-1.559 2.41-1.559v3.118Z\"/>",
                "size": 18,
-               "color": "color/text/secondary"
+               "color": "color/primary"
               }
              ]
             },
             {
+             "type": "text",
+             "text": "设备调试工作台",
+             "name": "工作区名",
+             "style": "body",
+             "weight": "bold"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "功能区",
+           "gap": 12,
+           "crossAlign": "center",
+           "children": [
+            {
              "layout": "horizontal",
-             "name": "按钮/断开",
-             "h": 36,
-             "padding": [
-              0,
-              16
-             ],
+             "name": "通信配置",
              "gap": 8,
              "crossAlign": "center",
-             "fill": "color/surface/alt",
-             "radius": "radius/sm",
              "children": [
               {
-               "type": "icon",
-               "name": "图标/unplug",
-               "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
-               "size": 16,
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "串口",
+               "w": 124,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "COM47",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
               },
               {
-               "type": "text",
-               "text": "断开",
-               "style": "body",
-               "weight": "bold",
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "波特率",
+               "w": 96,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "9600",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "通信格式",
+               "w": 56,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "8N1",
+                 "style": "body",
+                 "grow": 1
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "图标按钮/高级设置",
+               "w": 36,
+               "h": 36,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": null,
+               "stroke": null,
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/sliders",
+                 "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+                 "size": 18,
+                 "color": "color/text/secondary"
+                }
+               ]
               }
              ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
+            },
+            {
+             "layout": "horizontal",
+             "name": "连接状态",
+             "gap": 8,
+             "crossAlign": "center",
+             "children": [
+              {
+               "layout": "horizontal",
+               "name": "连接状态/已连接",
+               "w": 84,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 6,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": "color/success/soft",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "rect",
+                 "name": "圆点",
+                 "w": 8,
+                 "h": 8,
+                 "radius": 4,
+                 "fill": "color/success"
+                },
+                {
+                 "type": "text",
+                 "text": "已连接",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/success"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "按钮/断开",
+               "h": 36,
+               "padding": [
+                0,
+                16
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/unplug",
+                 "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
+                 "size": 16,
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "断开",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
             },
             {
              "layout": "horizontal",
@@ -853,8 +920,8 @@
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {
@@ -2429,186 +2496,253 @@
          "layout": "horizontal",
          "name": "顶栏",
          "w": "fill",
-         "h": 56,
+         "h": 64,
          "padding": [
           0,
           24
          ],
-         "gap": 12,
+         "gap": 16,
          "align": "spaceBetween",
          "crossAlign": "center",
+         "fill": "color/surface",
+         "stroke": "color/divider",
+         "strokeSides": "bottom",
          "children": [
           {
            "layout": "horizontal",
-           "name": "图标按钮/收起菜单",
-           "w": 36,
-           "h": 36,
-           "align": "center",
-           "crossAlign": "center",
-           "fill": "color/surface",
-           "stroke": "color/border",
-           "radius": "radius/sm",
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/menuFold",
-             "svg": "<path d=\"M4 6h16\"/><path d=\"M4 18h16\"/><path d=\"m10 9-3 3 3 3\"/><path d=\"M13 12h7\"/>",
-             "size": 18,
-             "color": "color/text/secondary"
-            }
-           ]
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接状态",
-           "h": 32,
-           "padding": [
-            0,
-            12
-           ],
-           "gap": 6,
-           "crossAlign": "center",
-           "fill": "color/success/soft",
-           "radius": 16,
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/circleCheck",
-             "svg": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>",
-             "size": 16,
-             "color": "color/success"
-            },
-            {
-             "type": "text",
-             "text": "COM47 已连接",
-             "style": "caption",
-             "weight": "bold",
-             "color": "color/success"
-            }
-           ]
-          },
-          {
-           "type": "text",
-           "text": "8 数据位 · 无校验 · 1 停止位",
-           "style": "caption",
-           "color": "color/text/secondary"
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接控件",
-           "gap": 8,
+           "name": "工作区入口",
+           "gap": 12,
            "crossAlign": "center",
            "children": [
             {
              "layout": "horizontal",
-             "name": "串口",
-             "w": 124,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "COM47",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "波特率",
-             "w": 96,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "9600",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "图标按钮/串口设置",
+             "name": "图标按钮/收起菜单",
              "w": 36,
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {
                "type": "icon",
-               "name": "图标/sliders",
-               "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+               "name": "图标/menuFold",
+               "svg": "<path d=\"M21 5.5H3\"/><path d=\"M21 12H11\"/><path d=\"M21 18.5H3\"/><path d=\"M6.83 13.456l-2.41-1.559 2.41-1.559v3.118Z\"/>",
                "size": 18,
-               "color": "color/text/secondary"
+               "color": "color/primary"
               }
              ]
             },
             {
+             "type": "text",
+             "text": "设备调试工作台",
+             "name": "工作区名",
+             "style": "body",
+             "weight": "bold"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "功能区",
+           "gap": 12,
+           "crossAlign": "center",
+           "children": [
+            {
              "layout": "horizontal",
-             "name": "按钮/断开",
-             "h": 36,
-             "padding": [
-              0,
-              16
-             ],
+             "name": "通信配置",
              "gap": 8,
              "crossAlign": "center",
-             "fill": "color/surface/alt",
-             "radius": "radius/sm",
              "children": [
               {
-               "type": "icon",
-               "name": "图标/unplug",
-               "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
-               "size": 16,
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "串口",
+               "w": 124,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "COM47",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
               },
               {
-               "type": "text",
-               "text": "断开",
-               "style": "body",
-               "weight": "bold",
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "波特率",
+               "w": 96,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "9600",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "通信格式",
+               "w": 56,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "8N1",
+                 "style": "body",
+                 "grow": 1
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "图标按钮/高级设置",
+               "w": 36,
+               "h": 36,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": null,
+               "stroke": null,
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/sliders",
+                 "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+                 "size": 18,
+                 "color": "color/text/secondary"
+                }
+               ]
               }
              ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
+            },
+            {
+             "layout": "horizontal",
+             "name": "连接状态",
+             "gap": 8,
+             "crossAlign": "center",
+             "children": [
+              {
+               "layout": "horizontal",
+               "name": "连接状态/已连接",
+               "w": 84,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 6,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": "color/success/soft",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "rect",
+                 "name": "圆点",
+                 "w": 8,
+                 "h": 8,
+                 "radius": 4,
+                 "fill": "color/success"
+                },
+                {
+                 "type": "text",
+                 "text": "已连接",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/success"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "按钮/断开",
+               "h": 36,
+               "padding": [
+                0,
+                16
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/unplug",
+                 "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
+                 "size": 16,
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "断开",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
             },
             {
              "layout": "horizontal",
@@ -2617,8 +2751,8 @@
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {
@@ -3795,186 +3929,253 @@
          "layout": "horizontal",
          "name": "顶栏",
          "w": "fill",
-         "h": 56,
+         "h": 64,
          "padding": [
           0,
           24
          ],
-         "gap": 12,
+         "gap": 16,
          "align": "spaceBetween",
          "crossAlign": "center",
+         "fill": "color/surface",
+         "stroke": "color/divider",
+         "strokeSides": "bottom",
          "children": [
           {
            "layout": "horizontal",
-           "name": "图标按钮/收起菜单",
-           "w": 36,
-           "h": 36,
-           "align": "center",
-           "crossAlign": "center",
-           "fill": "color/surface",
-           "stroke": "color/border",
-           "radius": "radius/sm",
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/menuFold",
-             "svg": "<path d=\"M4 6h16\"/><path d=\"M4 18h16\"/><path d=\"m10 9-3 3 3 3\"/><path d=\"M13 12h7\"/>",
-             "size": 18,
-             "color": "color/text/secondary"
-            }
-           ]
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接状态",
-           "h": 32,
-           "padding": [
-            0,
-            12
-           ],
-           "gap": 6,
-           "crossAlign": "center",
-           "fill": "color/success/soft",
-           "radius": 16,
-           "children": [
-            {
-             "type": "icon",
-             "name": "图标/circleCheck",
-             "svg": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/>",
-             "size": 16,
-             "color": "color/success"
-            },
-            {
-             "type": "text",
-             "text": "COM47 已连接",
-             "style": "caption",
-             "weight": "bold",
-             "color": "color/success"
-            }
-           ]
-          },
-          {
-           "type": "text",
-           "text": "8 数据位 · 无校验 · 1 停止位",
-           "style": "caption",
-           "color": "color/text/secondary"
-          },
-          {
-           "layout": "horizontal",
-           "name": "连接控件",
-           "gap": 8,
+           "name": "工作区入口",
+           "gap": 12,
            "crossAlign": "center",
            "children": [
             {
              "layout": "horizontal",
-             "name": "串口",
-             "w": 124,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "COM47",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "波特率",
-             "w": 96,
-             "h": 36,
-             "padding": [
-              0,
-              12
-             ],
-             "gap": 8,
-             "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
-             "radius": "radius/sm",
-             "children": [
-              {
-               "type": "text",
-               "text": "9600",
-               "style": "body",
-               "color": "color/text/primary",
-               "grow": 1
-              },
-              {
-               "type": "icon",
-               "name": "图标/chevronDown",
-               "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-               "size": 16,
-               "color": "color/text/secondary"
-              }
-             ]
-            },
-            {
-             "layout": "horizontal",
-             "name": "图标按钮/串口设置",
+             "name": "图标按钮/收起菜单",
              "w": 36,
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {
                "type": "icon",
-               "name": "图标/sliders",
-               "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+               "name": "图标/menuFold",
+               "svg": "<path d=\"M21 5.5H3\"/><path d=\"M21 12H11\"/><path d=\"M21 18.5H3\"/><path d=\"M6.83 13.456l-2.41-1.559 2.41-1.559v3.118Z\"/>",
                "size": 18,
-               "color": "color/text/secondary"
+               "color": "color/primary"
               }
              ]
             },
             {
+             "type": "text",
+             "text": "设备调试工作台",
+             "name": "工作区名",
+             "style": "body",
+             "weight": "bold"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "功能区",
+           "gap": 12,
+           "crossAlign": "center",
+           "children": [
+            {
              "layout": "horizontal",
-             "name": "按钮/断开",
-             "h": 36,
-             "padding": [
-              0,
-              16
-             ],
+             "name": "通信配置",
              "gap": 8,
              "crossAlign": "center",
-             "fill": "color/surface/alt",
-             "radius": "radius/sm",
              "children": [
               {
-               "type": "icon",
-               "name": "图标/unplug",
-               "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
-               "size": 16,
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "串口",
+               "w": 124,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "COM47",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
               },
               {
-               "type": "text",
-               "text": "断开",
-               "style": "body",
-               "weight": "bold",
-               "color": "color/text/primary"
+               "layout": "horizontal",
+               "name": "波特率",
+               "w": 96,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "9600",
+                 "style": "body",
+                 "color": "color/text/primary",
+                 "grow": 1
+                },
+                {
+                 "type": "icon",
+                 "name": "图标/chevronDown",
+                 "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                 "size": 16,
+                 "color": "color/text/secondary"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "通信格式",
+               "w": 56,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "stroke": "color/border",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "8N1",
+                 "style": "body",
+                 "grow": 1
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "图标按钮/高级设置",
+               "w": 36,
+               "h": 36,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": null,
+               "stroke": null,
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/sliders",
+                 "svg": "<line x1=\"21\" x2=\"14\" y1=\"4\" y2=\"4\"/><line x1=\"10\" x2=\"3\" y1=\"4\" y2=\"4\"/><line x1=\"21\" x2=\"12\" y1=\"12\" y2=\"12\"/><line x1=\"8\" x2=\"3\" y1=\"12\" y2=\"12\"/><line x1=\"21\" x2=\"16\" y1=\"20\" y2=\"20\"/><line x1=\"12\" x2=\"3\" y1=\"20\" y2=\"20\"/><line x1=\"14\" x2=\"14\" y1=\"2\" y2=\"6\"/><line x1=\"8\" x2=\"8\" y1=\"10\" y2=\"14\"/><line x1=\"16\" x2=\"16\" y1=\"18\" y2=\"22\"/>",
+                 "size": 18,
+                 "color": "color/text/secondary"
+                }
+               ]
               }
              ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
+            },
+            {
+             "layout": "horizontal",
+             "name": "连接状态",
+             "gap": 8,
+             "crossAlign": "center",
+             "children": [
+              {
+               "layout": "horizontal",
+               "name": "连接状态/已连接",
+               "w": 84,
+               "h": 36,
+               "padding": [
+                0,
+                12
+               ],
+               "gap": 6,
+               "align": "center",
+               "crossAlign": "center",
+               "fill": "color/success/soft",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "rect",
+                 "name": "圆点",
+                 "w": 8,
+                 "h": 8,
+                 "radius": 4,
+                 "fill": "color/success"
+                },
+                {
+                 "type": "text",
+                 "text": "已连接",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/success"
+                }
+               ]
+              },
+              {
+               "layout": "horizontal",
+               "name": "按钮/断开",
+               "h": 36,
+               "padding": [
+                0,
+                16
+               ],
+               "gap": 8,
+               "crossAlign": "center",
+               "fill": "color/surface/alt",
+               "radius": "radius/sm",
+               "children": [
+                {
+                 "type": "icon",
+                 "name": "图标/unplug",
+                 "svg": "<path d=\"m19 5 3-3\"/><path d=\"m2 22 3-3\"/><path d=\"M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z\"/><path d=\"M7.5 13.5 10 11\"/><path d=\"M10.5 16.5 13 14\"/><path d=\"m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z\"/>",
+                 "size": 16,
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "断开",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "type": "rect",
+             "name": "组分隔线",
+             "w": 1,
+             "h": 20,
+             "fill": "color/border"
             },
             {
              "layout": "horizontal",
@@ -3983,8 +4184,8 @@
              "h": 36,
              "align": "center",
              "crossAlign": "center",
-             "fill": "color/surface",
-             "stroke": "color/border",
+             "fill": null,
+             "stroke": null,
              "radius": "radius/sm",
              "children": [
               {

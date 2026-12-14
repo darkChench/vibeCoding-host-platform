@@ -1,10 +1,10 @@
-// 页面规格:组件与样式页的五帧 —— 布局骨架(展开 / 收起)、样式表、组件样张、对话框。
+// 页面规格:组件与样式页的六帧 —— 布局骨架(展开 / 收起)、顶栏、样式表、组件样张、对话框。
 // (原来还有一帧"动态图标"摆品牌图标的动画关键帧;2026-12-03 用户说动态图标不好看、删掉,图标和这一帧一起删了)
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const L = require('./lib');
-const { C, T, Row, Col, Tag, Pill, Button, IconButton, Select, Input, Switch, Checkbox, Segmented, Field, InfoRow, Card, Table, Kpi, Metric, MetricGrid, LegendItem, Page, Dialog, Menu, Tooltip, walk, toPoints } = L;
+const { C, T, Row, Col, Tag, Button, IconButton, Select, Input, Switch, Checkbox, Segmented, Field, InfoRow, Card, Table, Kpi, Metric, MetricGrid, LegendItem, Page, Dialog, Menu, Tooltip, walk, toPoints } = L;
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const tokens = JSON.parse(fs.readFileSync(path.join(ROOT, 'design', 'tokens.json'), 'utf8'));
@@ -26,13 +26,13 @@ const body = [
 const skeleton = Page({
   name: 'S00_布局骨架', active: 'overview', connected: true, tags: L.TAGS, title: '页面标题', subtitle: '一句说明这一页是做什么的',
   onToggleMenu: 'S00_布局骨架.收起',
-  note: '整窗 1280×800(最小 1024×680)。左栏 240 固定;主区自上而下:顶栏 56(最左是收起菜单的按钮,然后是连接状态;串口控件在右)、页头(标题 18 粗 + 说明,46 高)、内容区(四周 24,卡片之间 16)。原来的底部状态栏去掉了:连接状态只在顶栏显示,数据目录和版本进系统设置。',
+  note: '整窗 1280×800(最小 1024×680)。左栏 240 固定;主区自上而下:顶栏 64(纯白的底、下面一道极浅的分隔线;左边是收起菜单的按钮和工作区名,右边依次是通信配置、连接状态、主题)、页头(标题 18 粗 + 说明,46 高)、内容区(四周 24,卡片之间 16)。原来的底部状态栏去掉了:数据目录和版本进系统设置。',
   body,
   overlay: [].concat(
     region('侧栏 240', 0, 0, 240, 800, '品牌 · 三组菜单 · 时钟', 8, 612),
-    region('顶栏 56', 240, 0, 1040, 56, '收起菜单、连接状态在左;串口控件、主题在右', 528, 12),
-    region('页头 46', 264, 60, 992, 46, '标题 + 说明,右边放这一页的常用控件'),
-    region('内容区 内边距 24 · 卡片间距 16', 264, 122, 992, 662, '卡片:白底 细边 圆角 10 内边距 20'),
+    region('顶栏 64', 240, 0, 1040, 64, '入口 · 配置 · 状态 · 主题', 414, 20),
+    region('页头 46', 264, 68, 992, 46, '标题 + 说明,右边放这一页的常用控件'),
+    region('内容区 内边距 24 · 卡片间距 16', 264, 130, 992, 654, '卡片:白底 细边 圆角 10 内边距 20'),
   ),
 });
 
@@ -43,10 +43,10 @@ const collapsedFrame = Page({
   note: '点了顶栏的收起按钮之后(所有页面一样):侧栏缩到 64,只留图标——分组名放不下,用细线隔开;状态标签收进鼠标停留时的提示;时钟不显示。主区宽 1216,内容区跟着拉宽。顶栏同一个位置换成"展开菜单"。收起还是展开会记住,换页不变。',
   body,
   overlay: [].concat(
-    region('侧栏 64', 0, 0, 64, 800, '品牌图标 · 只有图标的菜单', 72, 520),
-    region('顶栏 56', 64, 0, 1216, 56, '"展开菜单"在同一个位置,其余不变', 500, 12),
-    region('页头 46', 88, 60, 1168, 46, '标题 + 说明,右边放这一页的常用控件'),
-    region('内容区 内边距 24 · 卡片间距 16', 88, 122, 1168, 662, '主区宽了 176:卡片跟着拉宽,表格多出来的宽度给名称列'),
+    region('侧栏 64', 0, 0, 64, 800, '品牌区空着 · 只有图标的菜单', 72, 520),
+    region('顶栏 64', 64, 0, 1216, 64, '"展开菜单"在同一个位置,其余不变', 440, 20),
+    region('页头 46', 88, 68, 1168, 46, '标题 + 说明,右边放这一页的常用控件'),
+    region('内容区 内边距 24 · 卡片间距 16', 88, 130, 1168, 654, '主区宽了 176:卡片跟着拉宽,表格多出来的宽度给名称列'),
     // 停留提示的示意:对着侧栏里"报警记录"那一项(展开时它带着"2"的标签)
     Col([
       T('鼠标停在图标上:', { style: 'caption', bold: true, color: C.primary }),
@@ -55,8 +55,40 @@ const collapsedFrame = Page({
   ),
 });
 
+/* ---- 顶栏(2026-12-14 按用户给的需求重做):四种状态各一条,第一条下面标出四个层次 ---- */
+// 一条 1280 宽的顶栏:左边是侧栏的占位(只看它和顶栏的对齐),右边是真的顶栏构件
+const sidebarStub = (collapsed) => Row([], { name: '侧栏（示意）', w: collapsed ? 64 : 240, h: 64, fill: C.surface, stroke: C.border, strokeSides: 'right' });
+const barStrip = (y, o) => ({ name: '顶栏样张', layout: 'horizontal', x: 0, y, w: 1280, h: 64, fill: null, children: [sidebarStub(!!o.collapsed), Object.assign(L.TopBar(o), { w: 'fill' })] });
+const stripCaption = (y, text) => Row([T(text, { style: 'caption', bold: true, color: C.primary })], { name: '状态/' + text, x: 24, y, w: 'hug', h: 'hug' });
+// 一组的括线(就是这一组在顶栏里的横向范围)和它的名字;名字太靠右的那一组让括线的右端对齐
+const groupNote = (x0, x1, y, text, toEnd) => [
+  { type: 'rect', name: '括线/' + text, x: x0, y, w: x1 - x0, h: 1, fill: C.primary },
+  Row([T(text, { style: 'caption', bold: true, color: C.primary })], { name: '层次/' + text, x: toEnd ? x1 - 88 : x0, y: y + 10, w: 88, h: 24, padding: [0, 8], align: toEnd ? 'end' : 'start', crossAlign: 'center', radius: 4, fill: C.soft }),
+];
+const topbarStudy = {
+  name: 'S00_顶栏',
+  note: '顶栏(2026-12-14 按用户给的需求重做,只改顶栏、其余不动):64 高、纯白的底、下面一道极浅的分隔线。从左到右四个层次:工作区入口(收起 / 展开菜单 + 工作区名)→ 通信配置(串口、波特率、通信格式 8N1、高级设置)→ 连接状态(圆点 + 文字的标签、连接 / 断开按钮)→ 系统操作(主题)。页面标题、说明和右侧的设备选择器还在第二行(页头),不重复工作区名。通信和交互都没变:串口下拉点开自动扫描,数据位 / 校验位 / 停止位在高级设置里,连着的时候串口参数不能改。',
+  w: 1280, h: 620, layout: 'none', fill: C.bg,
+  children: [
+    Row([T('顶栏', { style: 'title' }), T('64 高 · 纯白的底 · 下面一道极浅的分隔线', { style: 'caption', color: C.sub })], { name: '页头', x: 24, y: 24, w: 'hug', h: 'hug', gap: 12, crossAlign: 'end' }),
+    stripCaption(78, '未连接 · 导航栏展开'),
+    barStrip(102, { connected: false, onToggleMenu: 'S00_布局骨架.收起' }),
+    ...groupNote(264, 410, 172, '工作区入口'),
+    ...groupNote(658, 994, 172, '通信配置'),
+    ...groupNote(1019, 1195, 172, '连接状态'),
+    ...groupNote(1220, 1256, 172, '系统操作', true),
+    T('控件一律 36 高、圆角 6,组内间距 8;组与组之间一道 20 高的细线、两侧各 12;两端各留 24。通信格式是只读的值标签(浅灰底、细边),连接状态是带圆点的标签。', { style: 'caption', color: C.sub, x: 240, y: 216, w: 1000 }),
+    stripCaption(264, '已连接 · 导航栏展开'),
+    barStrip(288, { connected: true, onToggleMenu: 'S00_布局骨架.收起' }),
+    stripCaption(386, '未连接 · 导航栏收起'),
+    barStrip(410, { connected: false, collapsed: true, onToggleMenu: 'S00_布局骨架' }),
+    stripCaption(508, '没有可选的串口 · 导航栏展开'),
+    barStrip(532, { connected: false, hasPort: false }),
+  ],
+};
+
 /* ---- 样式表 ---- */
-const colorOrder = ['bg', 'surface', 'surface/alt', 'text/primary', 'text/secondary', 'border', 'primary', 'primary/soft', 'on/primary', 'success', 'success/soft', 'warning', 'warning/soft', 'danger', 'danger/soft', 'scrim', 'chart/1', 'chart/2', 'chart/3', 'chart/4', 'chart/5', 'chart/6', 'chart/7', 'chart/8', 'chart/9', 'chart/10'];
+const colorOrder = ['bg', 'surface', 'surface/alt', 'text/primary', 'text/secondary', 'border', 'divider', 'primary', 'primary/soft', 'on/primary', 'success', 'success/soft', 'warning', 'warning/soft', 'danger', 'danger/soft', 'scrim', 'chart/1', 'chart/2', 'chart/3', 'chart/4', 'chart/5', 'chart/6', 'chart/7', 'chart/8', 'chart/9', 'chart/10'];
 const swatch = (key) => Col([
   { type: 'rect', name: '色块/' + key, w: 'fill', h: 56, radius: 'radius/sm', fill: 'color/' + key, stroke: C.border },
   T(key, { style: 'caption', bold: true }),
@@ -76,8 +108,8 @@ const stylesheet = {
   w: 1280, h: 1180, layout: 'vertical', fill: C.bg, padding: 24, gap: 16,
   children: [
     Row([T('样式表', { style: 'title' }), T('上位机 · 浅色 / 深色', { style: 'caption', color: C.sub })], { name: '页头', w: 'fill', gap: 12, crossAlign: 'end' }),
-    Card({ title: '颜色', subtitle: '状态色永远配文字,不只靠颜色', children: [grid(colorOrder.slice(0, 16).map(swatch), 8)] }),
-    Card({ title: '曲线颜色', subtitle: '按顺序取用,隐藏一条不改变其余的颜色', children: [grid(colorOrder.slice(16).map(swatch), 10)] }),
+    Card({ title: '颜色', subtitle: 'border 是卡片、控件的细边;divider 更浅一档,只给顶栏下面那道线。状态色永远配文字,不只靠颜色', children: [grid(colorOrder.slice(0, 17).map(swatch), 9)] }),
+    Card({ title: '曲线颜色', subtitle: '按顺序取用,隐藏一条不改变其余的颜色', children: [grid(colorOrder.slice(17).map(swatch), 10)] }),
     Card({ title: '字号', children: Col(Object.keys(tokens.type).map((role) => typeSample(role, {
       caption: '次要说明 标签 表头', body: '正文、表格内容、输入框', title: '页面标题 18', value: '0.4000 读数 20', display: '36.0000 大数字',
     }[role])), { name: '字号', w: 'fill', gap: 10 }) }),
@@ -129,17 +161,17 @@ const tooltipSample = L.Tooltip({
 });
 
 const content = {
-  name: '内容', w: 1280, h: 1325, layout: 'vertical', fill: C.bg, padding: 24, gap: 16,
+  name: '内容', w: 1280, h: 1348, layout: 'vertical', fill: C.bg, padding: 24, gap: 16,
   children: [
     Row([T('组件', { style: 'title' }), T('上位机 · 浅色 / 深色', { style: 'caption', color: C.sub })], { name: '页头', w: 'fill', gap: 12, crossAlign: 'end' }),
     Row([
       Card({ title: '按钮', w: 'fill', gap: 14, children: [
         Row([Button('主操作', { kind: 'primary', icon: 'save' }), Button('次要', { icon: 'download' }), Button('文字', { kind: 'ghost' }), Button('危险', { kind: 'danger' }), Button('危险文字', { kind: 'dangerGhost', icon: 'trash' }), Button('不可用', { kind: 'primary', disabled: true })], { name: '标准 36', gap: 8, crossAlign: 'center' }),
-        Row([IconButton('menuFold', { name: '收起菜单' }), IconButton('menuUnfold', { name: '展开菜单' }), Button('小号主操作', { kind: 'primary', size: 'sm' }), Button('小号次要', { size: 'sm', icon: 'pencil' }), Button('小号文字', { kind: 'ghost', size: 'sm' }), IconButton('sliders'), IconButton('moon'), IconButton('chevronLeft')], { name: '小号 32 / 图标 36', gap: 8, crossAlign: 'center' }),
+        Row([IconButton('menuFold', { ghost: true, name: '收起菜单' }), IconButton('menuFold', { ghost: true, fill: C.alt, name: '收起菜单（悬停）' }), IconButton('menuUnfold', { ghost: true, name: '展开菜单' }), Button('小号主操作', { kind: 'primary', size: 'sm' }), Button('小号次要', { size: 'sm', icon: 'pencil' }), Button('小号文字', { kind: 'ghost', size: 'sm' }), IconButton('sliders'), IconButton('moon')], { name: '无边框图标 36 / 小号 32 / 图标 36', gap: 8, crossAlign: 'center' }),
       ] }),
-      Card({ title: '标签与胶囊', w: 'fill', gap: 14, children: [
-        Row([Tag('在线', 'success'), Tag('未连接', 'warning'), Tag('严重', 'danger'), Tag('已确认', 'default'), Tag('采集中', 'primary'), Tag('3 台'), Tag('2 未确认', 'warning')], { name: '标签 22', gap: 6, crossAlign: 'center' }),
-        Row([Pill('COM47 已连接', 'success', { icon: 'circleCheck' }), Pill('未连接', 'warning', { icon: 'circleX' }), Pill('状态正常', 'success', { icon: 'circleCheck' })], { name: '胶囊 32', gap: 8, crossAlign: 'center' }),
+      Card({ title: '标签', w: 'fill', gap: 14, children: [
+        Row([Tag('在线', 'success'), Tag('未连接', 'warning'), Tag('严重', 'danger'), Tag('已确认', 'default'), Tag('采集中', 'primary'), Tag('关联 1 台', 'primary'), Tag('3 台'), Tag('2 未确认', 'warning')], { name: '标签 22', gap: 6, crossAlign: 'center' }),
+        Row([L.ValueLabel('8N1', { w: 56 }), L.ConnStatus(false), L.ConnStatus(true)], { name: '顶栏的只读标签和连接状态 36', gap: 8, crossAlign: 'center' }),
         Row([L.LegendItem('压力(MPa)', L.CHART[0]), L.LegendItem('温度(℃)', L.CHART[1]), L.LegendItem('密度(MPa)', L.CHART[2], false)], { name: '图例', gap: 6 }),
       ] }),
     ], { name: '上排', w: 'fill', gap: 16, crossAlign: 'start' }),
@@ -174,11 +206,11 @@ const content = {
     ], { name: '下排', w: 'fill', gap: 16, crossAlign: 'start' }),
   ],
 };
-const components = { name: 'S00_组件', note: '按钮:一页只放一个 primary;工具行用 sm 小号。顶栏最左是收起 / 展开菜单。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。', w: 1280, h: 1325, layout: 'none', fill: C.bg, children: [Object.assign({}, content, { x: 0, y: 0 })] };
+const components = { name: 'S00_组件', note: '按钮:一页只放一个 primary;工具行用 sm 小号。顶栏的图标按钮都是无边框的 36 见方(收起 / 展开菜单是主色图标,停上去浅灰底);通信格式是只读的值标签,连接状态是带圆点的标签,都和控件一样高。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。', w: 1280, h: 1348, layout: 'none', fill: C.bg, children: [Object.assign({}, content, { x: 0, y: 0 })] };
 const dialogSample = Object.assign({}, components, {
-  name: 'S00_组件.对话框', note: '对话框:遮罩 40%,宽 520(报文类 640),在整扇窗口(含侧栏、顶栏)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右。',
+  name: 'S00_组件.对话框', note: '对话框:遮罩 40%,宽 520(报文类 640;参数关联的挑选框 920,里面放一张可勾选的表),在整扇窗口(含侧栏、顶栏)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右,按钮行左边可以有一句小字。',
   children: [Object.assign({}, content, { x: 0, y: 0 })].concat(Dialog({
-    title: '删除 2 个设备？', icon: 'alert', tone: 'danger', areaH: 1325,
+    title: '删除 2 个设备？', icon: 'alert', tone: 'danger', areaH: 1348,
     body: [
       T('将删除「变送器1」、「变送器2」，它们的全部参数会一并删除。'),
       T('历史采样与报警数据会保留在库里，但删除后不再可见。', { color: C.sub }),
@@ -188,5 +220,5 @@ const dialogSample = Object.assign({}, components, {
   })),
 });
 
-spec.frames = [skeleton, collapsedFrame, stylesheet, components, dialogSample];
+spec.frames = [skeleton, collapsedFrame, topbarStudy, stylesheet, components, dialogSample];
 module.exports = { C00_studies: () => spec };

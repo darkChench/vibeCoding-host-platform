@@ -1,6 +1,7 @@
 /**
  * 趋势区（实时监控的短周期趋势）的内容：工具行 + 图卡。
- * 分组（默认）：图卡两张一行（窄了是一列），放不下时这一块纵向滚动；叠加 / 归一化：一张宽图。
+ * 分组（默认）：图卡两张一行（窄了是一列），放不下时这一块纵向滚动；叠加 / 归一化：一张宽图；
+ * 独立：每条曲线自己一张图，排法同分组（2026-12-14 用户提的，不用再一条一条"移到分组"）。
  * 所有图共用同一个时间窗口：悬浮时每张图上一条准线、整个趋势区只有一个提示框；缩放、平移都通过 TrendController 同步。
  * 工具行里的开始 / 暂停、清除、换时间范围是页面的事，这里只把按钮排好。
  */
@@ -54,6 +55,8 @@ const MODES: { value: TrendMode; label: string }[] = [
 export function TrendArea({ controller, ranges, range, onChangeRange, running, onStart, onPause, onClear }: TrendAreaProps) {
   const { message } = useFeedback()
   const snap = useTrend(controller)
+  /** "独立"开着：每条曲线自己一张图 */
+  const single = snap.mode === 'single'
   /** 图卡的滚动区外面那一层（看得见的那一块）：量它的大小，提示框也挂在它上面 */
   const viewport = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -80,7 +83,8 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
     return () => document.body.classList.remove('is-trend-dragging')
   }, [dragging])
 
-  const wide = snap.mode !== 'group'
+  // 叠加 / 归一化是一张宽图；分组、独立是两张一行的图卡
+  const wide = snap.mode === 'stack' || snap.mode === 'normalized'
   const columns = Math.max(1, Math.floor((size.width + GAP) / (MIN_COLUMN + GAP)))
   const rows = Math.max(1, Math.ceil(snap.cards.length / columns))
   const cardHeight = wide
@@ -129,7 +133,7 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
     grip.addEventListener('pointercancel', onUp)
   }
 
-  // "曲线"下拉：每条一行，勾上 = 显示；再多也只显示 10 条
+  // "曲线"下拉：每条一行，勾上 = 显示；再多也只显示 30 条
   const shown = snap.curves.length - snap.hidden.length
   const isVisible = (name: string): boolean => !snap.hidden.includes(name)
   const curveMenu: MenuProps = {
@@ -139,7 +143,7 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
     items: snap.curves.map((curve) => ({
       key: curve.name,
       'data-testid': `trend-curve-${curve.name}`,
-      // 已经显示了 10 条时，没显示的那些勾不上
+      // 已经显示了 30 条时，没显示的那些勾不上
       disabled: !isVisible(curve.name) && shown >= MAX_CURVES,
       label: (
         <span className="trend-menu-label">
@@ -197,9 +201,19 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="trend-area">
       <div className="flex shrink-0 items-center gap-2" data-testid="trend-toolbar">
+        {/* "独立"是开关：开着时主色浅底，后面三种画法变淡、不选中哪一片（取值 'single' 对不上任何一项，组件库不会自己改选）；再按一次回到原来那种画法 */}
+        <Button
+          size="small"
+          className={single ? 'trend-single is-on' : 'trend-single'}
+          aria-pressed={single}
+          onClick={() => controller.toggleSingle()}
+          data-testid="trend-single"
+        >
+          独立
+        </Button>
         <Segmented
           aria-label="画法"
-          className="trend-segmented"
+          className={single ? 'trend-segmented is-off' : 'trend-segmented'}
           value={snap.mode}
           onChange={(value) => controller.setMode(value)}
           options={MODES}
@@ -299,6 +313,7 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
                     hover={snap.hover}
                     height={cardHeight}
                     others={snap.cards.filter((other) => other.id !== card.id)}
+                    single={single}
                     dragging={dragging === card.id}
                     onDragStart={onDragStart}
                     onHover={onHover}

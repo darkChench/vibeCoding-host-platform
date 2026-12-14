@@ -10,6 +10,9 @@ import { CircleX } from './icons'
 /** 产品名（导航栏左上角、窗口标题都用它） */
 export const PRODUCT_NAME = '多参量多协议系统'
 
+/** 工作区的名字：顶栏左边、收起菜单按钮的右边（2026-12-14 顶栏重做时加的，用户先说的就是这个名字） */
+export const WORKSPACE_NAME = '设备调试工作台'
+
 /** 页头：标题、一句说明，右边放这一页的常用控件 */
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -28,18 +31,11 @@ export function ControlLabel({ children }: { children: ReactNode }) {
   return <span className="text-sm text-fg-secondary">{children}</span>
 }
 
-/** 胶囊：顶栏里的"当前状态" */
-export function Pill({ tone, icon, children }: { tone: 'ok' | 'warn'; icon?: ReactNode; children: ReactNode }) {
-  return (
-    <span className={`pill ${tone === 'ok' ? 'pill-ok' : 'pill-warn'}`}>
-      {icon}
-      {children}
-    </span>
-  )
-}
-
 /**
- * 图标按钮：36 见方的白底细边框，里面一个 18 的图标（次要色）。顶栏的收起菜单、串口设置、主题切换用它。
+ * 图标按钮：36 见方的白底细边框，里面一个 18 的图标（次要色）。
+ * 加上 icon-btn-ghost（styles.css）是没有底、没有边框的那一种：36 见方、鼠标停上去浅灰底——顶栏的三个图标按钮都用它
+ * （收起 / 展开菜单是主色的图标，2026-12-14 照用户另一个项目「寄存器管理系统」改的；串口设置、主题再加 icon-btn-muted，是次要色的图标）；
+ * icon-btn-sm / icon-btn-plain / icon-btn-32 是别处用的变体。
  * 没有用组件库的按钮：它是浅灰底、字色的图标，要改到设计稿的样子得盖掉七八条规则，不如自己写一个。
  * onClick 可以不给：外面套了弹出层的时候，点一下由弹出层去接
  */

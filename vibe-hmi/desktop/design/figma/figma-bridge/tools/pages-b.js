@@ -1,7 +1,7 @@
 'use strict';
 // 页面规格 05–08:状态策略、参数配置、国网配置、报警记录。
 const L = require('./lib');
-const { C, T, Row, Col, Tag, Button, Select, Input, Segmented, Field, InfoRow, Card, Table, MetricGrid, Page, Dialog } = L;
+const { C, T, Icon, Row, Col, Tag, Button, Select, Input, Segmented, Field, InfoRow, Card, Table, MetricGrid, Page, Dialog } = L;
 const { PARAMS, ALARMS } = require('./data');
 
 const spec = (key, section, frames) => ({ page: '页面', section, key, cols: 1, frames });
@@ -67,36 +67,169 @@ function statusPolicy() {
 
 /* ======== 06 参数配置 ======== */
 
+// 卡头的操作:新增、关联(2026-12-14 加的:从别的设备把已有的参数关联过来)、编辑、删除、上移下移、分类筛选。
+// 分类筛选的标签并进了下拉框——卡头多了一个按钮,带着标签放不下
+const paramTools = () => [
+  Button('新增参数', { kind: 'secondary', size: 'sm', icon: 'plus' }), Button('关联参数', { kind: 'secondary', size: 'sm', icon: 'link' }),
+  Button('编辑勾选', { kind: 'secondary', size: 'sm', icon: 'pencil' }), Button('删除勾选', { kind: 'dangerGhost', size: 'sm', icon: 'trash' }),
+  Button('上移', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }), Button('下移', { kind: 'ghost', size: 'sm', icon: 'arrowDown' }),
+  Select('全部分类', { w: 112, name: '分类筛选' }),
+];
+// 参数表:参数名那一格要放得下"最长的名字 + 关联标签",比别的列宽;说明占剩下的
+const PARAM_COLUMNS = [
+  { title: '参数名', w: 176, mono: true }, { title: '显示名', w: 110 }, { title: '地址', w: 76, mono: true }, { title: '分类', w: 84 },
+  { title: '类型', w: 80, mono: true }, { title: '权限', w: 60 }, { title: '单位', w: 72 }, { title: '小数', w: 56, align: 'right' },
+  { title: '范围', w: 130 }, { title: '说明' },
+];
+// 关联着的参数,名字后面带一个标签:N 是和它用同一条定义的别的设备的台数
+const linked = (name, n) => Row([T(name, { style: 'caption', mono: true }), Tag('关联 ' + n + ' 台', 'primary')], { name: '参数名/' + name, gap: 8, crossAlign: 'center' });
+// 一条参数(data.js 里 PARAMS 那样的数组)变成表里的一行
+const paramRow = (p) => [p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]];
+// 变送器2(新加的那台)自己的三条(关联了 pressure、temperature、P20 之后再加的):1006 被 density 占着、SO2 和变送器1 的重名。
+// 多压力传感器设备(离线的那台)上的八条:都是用户配置里的真值,名字比变送器1 的长——挑选框的列宽是照它们量的(和界面一样)。
+// "关联之后""被占用"两帧和挑选框里用
+const OWN2 = [
+  ['density', '密度', '1006', '采样参数', 'float32', '只读', 'kg/m3', '3', '', ''],
+  ['relay', '继电器', '1012', '配置参数', 'uint16', '读写', '-', '0', '', ''],
+  ['SO2', '二氧化硫', '1050', '采样参数', 'float32', '只读', 'ppm', '4', '', ''],
+];
+const OTHER = [
+  ['MPM3808_press', 'MPM3808压力', '1300', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
+  ['MPM3808_temp', 'MPM3808温度', '1302', '采样参数', 'float32', '只读', '℃', '2', '', ''],
+  ['snpm602b_press', 'snpm602b压力', '1304', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
+  ['snpm602b_temp', 'snpm602b温度', '1306', '采样参数', 'float32', '只读', '℃', '2', '', ''],
+  ['cps121_press', 'cps121压力', '1308', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
+  ['cps121_temp', 'cps121温度', '1310', '采样参数', 'float32', '只读', '℃', '2', '', ''],
+  ['scce_press', 'scce压力', '1312', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
+  ['scce_temp', 'scce温度', '1314', '采样参数', 'float32', '只读', '℃', '2', '', ''],
+];
+// 变送器2 关联之后表里的六行:前三条是从变送器1 关联来的
+const ROWS2 = [0, 1, 2].map((i) => { const r = paramRow(PARAMS[i]); r[0] = linked(PARAMS[i][0], 1); return r; }).concat(OWN2.map(paramRow));
+
+const listCard = (rows, o = {}) => Card({
+  title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'), extra: paramTools(),
+  // 空态里的两个都是次要按钮:这一页的主按钮是表单的"保存定义"
+  children: [o.empty
+    ? L.Empty('「变送器2」还没有参数', { h: 'hug', button: Row([Button('从其他设备关联参数', { icon: 'link' }), Button('自己新增一条', { icon: 'plus' })], { name: '空态操作', gap: 8 }) })
+    : Table({ checkbox: true, checked: o.checked || [], rowH: 36, columns: PARAM_COLUMNS, rows })],
+});
+const formRow = (items) => fields(items.map(([label, control]) => stacked(label, control)));
+const filled = (value) => Input(value, { w: 'fill' });
+const blankRows = [
+  formRow([['参数名', ph('如：temperature')], ['显示名', ph('如：温度')], ['Modbus 地址', ph('0x0000 或 4096')], ['参数分类', pick('采样参数')]]),
+  formRow([['数据类型', pick('uint16')], ['访问权限', pick('只读')], ['单位', ph('如：℃')], ['小数位数', ph('0')]]),
+  formRow([['最小值', ph('可不填')], ['最大值', ph('可不填')], ['曲线展示', pick('否')], ['说明', ph('可选')]]),
+];
+// 编辑 pressure(从变送器1 关联来的那一条)时表单里的值
+const editRows = [
+  formRow([['参数名', Input('pressure', { w: 'fill', mono: true })], ['显示名', filled('压力')], ['Modbus 地址', Input('1000', { w: 'fill', mono: true })], ['参数分类', pick('采样参数')]]),
+  formRow([['数据类型', pick('float32')], ['访问权限', pick('只读')], ['单位', filled('MPa')], ['小数位数', filled('4')]]),
+  formRow([['最小值', filled('-1.0')], ['最大值', filled('1.0')], ['曲线展示', pick('是')], ['说明', ph('可选')]]),
+];
+const formCard = (o = {}) => Card({
+  title: o.title || '新增参数', tag: o.tags ? Row(o.tags, { name: '标签', gap: 8 }) : Tag('表单'), subtitle: o.subtitle, gap: 12,
+  children: [
+    // blankRows / editRows 本身就是三行,要摊开
+    ...(o.rows || blankRows),
+    Row(o.buttons || [Button('保存定义', { kind: 'primary', icon: 'save' })], { name: '按钮', gap: 8, crossAlign: 'center', ...(o.spread ? { w: 'fill' } : {}) }),
+  ],
+});
+const paramsPage = (o) => Page(Object.assign({
+  active: 'params', connected: true, tags: o.tags || L.TAGS, title: '参数配置',
+  actions: [T('设备', { color: C.sub }), Select(o.device + ' (slave 1)', { w: 200, name: '当前设备' })],
+}, o));
+// 变送器2 关联之后的样子("关联之后"和"关联参数.被占用"两帧的底)
+const linkedPage = (o) => paramsPage(Object.assign({
+  device: '变送器2', subtitle: '变送器2 · Modbus RTU 参数定义', tags: TAGS2_LINKED,
+  body: [
+    listCard(ROWS2, { checked: [0] }),
+    formCard({
+      title: '编辑参数：pressure', tags: [Tag('关联 1 台', 'primary'), Tag('表单')], subtitle: '保存后，「变送器1」上的这条参数一起改。', rows: editRows, spread: true,
+      buttons: [Button('保存定义', { kind: 'primary', icon: 'save' }), Button('取消修改', { kind: 'ghost' }), Row([], { name: '撑开', grow: 1, h: 1 }), Button('解除关联', { kind: 'ghost', icon: 'linkOff' })],
+    }),
+  ],
+}, o));
+// 挑选框里的表:同一条定义已经挂在哪几台,以及能不能加到这台设备上。列宽是照用户配置里最长的名字量的(界面的 ParamLinkDialog.tsx 一样):
+// 参数名放得下 snpm602b_press(14 个等宽字符),显示名放得下"snpm602b压力",最右边一列放得下"和 density（1006）地址重叠"。
+// 2026-12-14 界面做完之后从 860 加宽到 920——示例名字短的时候 860 够用,真名字不够
+const CAND_COLUMNS = [
+  { title: '参数名', w: 136, mono: true }, { title: '显示名', w: 116 }, { title: '地址', w: 72, mono: true }, { title: '类型', w: 76, mono: true },
+  { title: '单位', w: 64 }, { title: '已在这些设备上', w: 136 }, { title: '添加到这台设备' },
+];
+// 只露出表头加 7 行,其余的裁掉——界面上是在这 7 行里滚动。高度取 294(36 + 6×37 + 36):第 7 行下面那道线被裁掉,肉眼看不出;
+// 这样对话框是 522 高(偶数),居中落在整像素上,导出图能和界面逐像素对上(295 的话对话框 523 高,落在半个像素上,导出图少一行)
+const CAND_TABLE_H = 36 + 6 * 37 + 36;
+const CAND_MONO = [true, false, true, true, false];
+// problem 有值就是勾不了的行:格子里的字都是次要色,最右边用红字写明和谁撞上了
+const candRow = (p, devices, problem) => [p[0], p[1], p[2], p[4], p[6]]
+  .map((v, i) => (problem ? T(v, { style: 'caption', color: C.sub, mono: CAND_MONO[i] }) : v))
+  .concat([
+    Row(devices.map((d) => Tag(d)), { name: '已在的设备', gap: 4 }),
+    problem
+      ? Row([Icon('x', 12, C.danger), T(problem, { style: 'caption', color: C.danger })], { name: '不能添加', gap: 6, crossAlign: 'center' })
+      : Row([Icon('check', 12, C.success), T('可以添加', { style: 'caption', color: C.success })], { name: '可以添加', gap: 6, crossAlign: 'center' }),
+  ]);
+const linkDialog = (o) => Dialog({
+  title: '给「变送器2」关联参数', w: 920, footNote: '已勾选 ' + o.checked.length + ' 条',
+  body: [
+    T('从其他设备已有的参数里挑。关联后是同一条定义：以后在任何一台设备上改了它，关联着的设备一起变。'),
+    Row([
+      Row([Icon('search', 14), T('参数名、显示名、地址', { color: C.sub, grow: 1 })], { name: '搜索框', w: 'fill', h: 32, padding: [0, 10], gap: 8, crossAlign: 'center', radius: 'radius/sm', fill: C.surface, stroke: C.border }),
+      Select('全部设备', { w: 120, h: 32, name: '来源设备' }),
+      Button('勾选能添加的', { size: 'sm' }),
+    ], { name: '工具行', w: 'fill', gap: 8, crossAlign: 'center' }),
+    Table({ checkbox: true, checked: o.checked, disabled: o.disabled, rowH: 36, columns: CAND_COLUMNS, rows: o.rows, h: CAND_TABLE_H, scroll: true }),
+  ],
+  buttons: [Button('取消', { kind: 'secondary' }), Button('关联选中的参数', { kind: 'primary', icon: 'link' })],
+});
+// 第一次打开:变送器2 一条参数都没有,别的设备上的都能加(变送器1 八条、多压力传感器设备八条,一共十六条,只露出前七行)。勾了前三条
+const FIRST = [].concat(PARAMS.map((p) => candRow(p, ['变送器1'])), OTHER.map((p) => candRow(p, ['多压力传感器设备'])));
+// 关联了三条、又自己加了三条之后再打开(十三条):midu 的地址 1006 被自己的 density 占着,SO2 和自己的重名。勾了 PPM20、H2S
+const SECOND = [
+  candRow(PARAMS[3], ['变送器1'], '和 density（1006）地址重叠'),
+  candRow(PARAMS[4], ['变送器1']), candRow(PARAMS[5], ['变送器1']),
+  candRow(PARAMS[6], ['变送器1'], '名字已被本设备的 SO2 占用'),
+  candRow(PARAMS[7], ['变送器1']),
+].concat(OTHER.map((p) => candRow(p, ['多压力传感器设备'])));
+// 侧栏"实时监控 N 点"是当前设备的采样参数个数:变送器2 一条参数都没有时是 0 点,关联了三条、自己又加了三条之后是 5 点(relay 是配置参数,不算)
+const TAGS2_EMPTY = Object.assign({}, L.TAGS, { monitor: { text: '0 点' } });
+const TAGS2_LINKED = Object.assign({}, L.TAGS, { monitor: { text: '5 点' } });
+const SUB2 = '变送器2 · Modbus RTU 参数定义';
+const EMPTY_BODY = [listCard([], { empty: true }), formCard()];
+
 function params() {
-  const columns = [
-    { title: '参数名', w: 130, mono: true }, { title: '显示名', w: 110 }, { title: '地址', w: 76, mono: true }, { title: '分类', w: 96 },
-    { title: '类型', w: 84, mono: true }, { title: '权限', w: 64 }, { title: '单位', w: 84 }, { title: '小数', w: 56, align: 'right' },
-    { title: '范围', w: 130 }, { title: '说明' },
-  ];
-  const sm = (name, kind, icon) => Button(name, { kind, size: 'sm', icon });
-  const list = Card({
-    title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'),
-    extra: [
-      sm('新增参数', 'secondary', 'plus'), sm('编辑勾选', 'secondary', 'pencil'), sm('删除勾选', 'dangerGhost', 'trash'),
-      sm('上移', 'ghost', 'arrowUp'), sm('下移', 'ghost', 'arrowDown'), T('分类筛选', { color: C.sub }), Select('全部', { w: 110, name: '分类筛选' }),
-    ],
-    children: [Table({ checkbox: true, checked: [0], rowH: 36, columns, rows: PARAMS.slice(0, 6) })],
-  });
-  const form = Card({
-    title: '新增参数', tag: Tag('表单'), gap: 12,
-    children: [
-      fields([stacked('参数名', ph('如：temperature')), stacked('显示名', ph('如：温度')), stacked('Modbus 地址', ph('0x0000 或 4096')), stacked('参数分类', pick('采样参数'))]),
-      fields([stacked('数据类型', pick('uint16')), stacked('访问权限', pick('只读')), stacked('单位', ph('如：℃')), stacked('小数位数', ph('0'))]),
-      fields([stacked('最小值', ph('可不填')), stacked('最大值', ph('可不填')), stacked('曲线展示', pick('否')), stacked('说明', ph('可选'))]),
-      Row([Button('保存定义', { kind: 'primary', icon: 'save' })], { name: '按钮', gap: 8 }),
-    ],
-  });
   return spec('P06_params', '06 参数配置', [
-    Page({
-      name: '06_参数配置', active: 'params', connected: true, tags: L.TAGS, title: '参数配置', subtitle: '变送器1 · Modbus RTU 参数定义',
-      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。',
-      actions: [T('设备', { color: C.sub }), Select('变送器1 (slave 1)', { w: 200, name: '当前设备' })],
-      body: [list, form],
+    paramsPage({
+      name: '06_参数配置', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义',
+      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了"关联参数"(从别的设备把已有的参数关联过来，见后面四帧);关联着的参数名字后面带"关联 N 台"(N 是别的设备的台数)，前三条就是和变送器2 关联着的。分类筛选的标签并进了下拉框。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。',
+      body: [
+        listCard(PARAMS.map((p, i) => { const r = paramRow(p); if (i < 3) r[0] = linked(p[0], 1); return r; }), { checked: [0] }),
+        formCard(),
+      ],
+    }),
+    paramsPage({
+      name: '06_参数配置.空', device: '变送器2', subtitle: SUB2, tags: TAGS2_EMPTY,
+      note: '刚新增的设备一条参数都没有:列表里是空态，直接给两个入口——"从其他设备关联参数"(打开下一帧的对话框)和"自己新增一条"(用下面的表单)。别的设备也都还没有参数时不给"从其他设备关联参数"(卡头的"关联参数"点了会说明没有可关联的)，只留"自己新增一条"。两个都是次要按钮:这一页的主按钮是表单的"保存定义"。',
+      // 侧栏"实时监控"这一项写的是当前设备的采样参数个数:这一台还没有,是 0 点(关联之后那两帧是 5 点)
+
+      body: EMPTY_BODY,
+    }),
+    paramsPage({
+      name: '06_参数配置.关联参数', device: '变送器2', subtitle: SUB2, tags: TAGS2_EMPTY,
+      note: '点了"关联参数"(卡头的按钮，或者空态里的那一个):从别的设备已有的参数里挑。能搜、能按设备筛;"已在这些设备上"写的是这条定义已经挂在哪几台。左下角是勾了几条，"关联选中的参数"一次全加进来——有一条加不了就全都不加。关联后是同一条定义:以后在任何一台设备上改了它，关联着的设备一起变。候选多的时候表里只露七行,在里面滚动(这里画的是十六条里的前七行)。宽 920、列宽都是照用户配置里最长的名字量的。',
+      // 滚动条平时看不见,鼠标停上去才出现在表格右边的留白里(不占表格的宽度),所以这里不画
+
+      body: EMPTY_BODY,
+      overlay: linkDialog({ checked: [0, 1, 2], rows: FIRST }),
+    }),
+    linkedPage({
+      name: '06_参数配置.关联参数.被占用',
+      note: '变送器2 已经有了几条(三条关联来的、三条自己加的)之后再打开挑选框:名字或地址在这台设备上已被占用的行是灰的、不能勾，右边写明和谁撞上了(midu 的地址 1006 被自己的 density 占着;SO2 和自己的重名)。能加的照常勾。',
+      overlay: linkDialog({ checked: [1, 2], disabled: [0, 3], rows: SECOND }),
+    }),
+    linkedPage({
+      name: '06_参数配置.关联之后',
+      note: '关联之后:变送器2 的表里，关联来的三条名字后面带"关联 1 台"。勾一条点"编辑勾选":表单标题旁写明保存后哪几台一起改，右下角的"解除关联"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。',
     }),
   ]);
 }

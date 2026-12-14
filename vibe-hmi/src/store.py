@@ -357,6 +357,48 @@ class Store:
 
         return {"ok": len(errors) == 0, "errors": errors}
 
+    # ===== 参数关联 =====
+    # 关联着的参数是"同一条定义"：每台设备上各存一份，靠同一个 link（关联组号）认亲——改其中一份，其余几份一起改
+    # （api.py 的 param.save / param.link / param.unlink）。解除关联只是把这台设备那一份的 link 去掉。
+    # 2026-12-14 用户定的，做法照寄存器管理系统里"寄存器关联多个产品"
+
+    def next_link(self) -> str:
+        """一个新的关联组号：lk-0001、lk-0002……（正在用的号不会重复给）"""
+        used = {p["link"] for params in self.params.values() for p in params if p.get("link")}
+        number = 1
+        while f"lk-{number:04d}" in used:
+            number += 1
+        return f"lk-{number:04d}"
+
+    def linked_members(self, link: str, exclude: str = None) -> list[tuple[str, int]]:
+        """关联组里的成员：[(设备 id, 这一条在那台设备参数表里的位置)]，按设备表的顺序；exclude 那台不算在内"""
+        members = []
+        for device in self.devices:
+            device_id = device["id"]
+            if device_id == exclude:
+                continue
+            position = next((i for i, p in enumerate(self.params.get(device_id, [])) if p.get("link") == link), None)
+            if position is not None:
+                members.append((device_id, position))
+        return members
+
+    def prune_links(self, links=None) -> bool:
+        """关联组里只剩一台设备时，剩下那一份就是普通的参数了：去掉它的 link。links 不给就检查所有的组。
+        返回有没有改动（改了要 save_params）"""
+        count: dict[str, int] = {}
+        for params in self.params.values():
+            for p in params:
+                if p.get("link"):
+                    count[p["link"]] = count.get(p["link"], 0) + 1
+        targets = set(links) if links else set(count)
+        changed = False
+        for params in self.params.values():
+            for p in params:
+                if p.get("link") in targets and count.get(p["link"], 0) < 2:
+                    del p["link"]
+                    changed = True
+        return changed
+
     # ===== 发送历史 =====
 
     def push_send_history(self, text: str, fmt: str = "HEX", ending: str = "无"):

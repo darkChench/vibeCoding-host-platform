@@ -31,9 +31,15 @@ export function setSerialSetting<K extends keyof SerialSettings>(key: K, value: 
   serialSettings.set({ ...serialSettings.get(), [key]: value })
 }
 
-/** "8 数据位 · 无校验 · 1 停止位" */
+/** "8 数据位 · 无校验 · 1 停止位"（串口页的页头写全称；顶栏的标签鼠标停上去也显示它） */
 export function describeFormat(settings: SerialSettings): string {
   const parity = PARITIES.find((item) => item.value === settings.parity)?.label ?? settings.parity
   const stop = STOP_BITS.find((item) => item.value === settings.stopBits)?.n ?? settings.stopBits
   return `${settings.dataBits} 数据位 · ${parity} · ${stop} 停止位`
+}
+
+/** 通信格式的缩写："8N1"（数据位 + 校验位 N / E / O + 停止位）。顶栏的只读标签用它（2026-12-14 顶栏重做，用户要的紧凑写法） */
+export function formatCode(settings: Pick<SerialSettings, 'dataBits' | 'parity' | 'stopBits'>): string {
+  const stop = STOP_BITS.find((item) => item.value === settings.stopBits)?.n ?? settings.stopBits
+  return `${settings.dataBits}${settings.parity}${stop}`
 }

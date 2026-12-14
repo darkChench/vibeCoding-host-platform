@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Key } from 'react'
 import { Button, Card, Form, Input, InputNumber, Select, Space, Table } from 'antd'
-import type { TableProps } from 'antd'
-import { ArrowDown, ArrowUp, Inbox, Pencil, Plus, Save, Trash2 } from '../components/icons'
+import type { InputRef, TableProps } from 'antd'
+import { ArrowDown, ArrowUp, Inbox, Link, LinkOff, Pencil, Plus, Save, Trash2 } from '../components/icons'
 import { api } from '../api'
 import type { ParamDef, ParamInput } from '../api'
 import { DeviceSelect } from '../components/DeviceSelect'
@@ -11,6 +11,7 @@ import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
 import { currentDevice, devices, setCurrentDevice } from '../state/devices'
 import { refreshOverview } from '../state/overview'
+import { ParamLinkDialog } from './ParamLinkDialog'
 import type { PageId } from './registry'
 
 /**
@@ -18,16 +19,21 @@ import type { PageId } from './registry'
  *
  * 内容的档次：
  *   一级  表单的"保存定义"——本页唯一的主操作
- *   二级  卡头的增删改、上移下移、分类筛选、设备切换（这些按钮不置灰：没勾选就点了，提示先勾选）
+ *   二级  卡头的增删改、关联参数、上移下移、分类筛选、设备切换（这些按钮不置灰：没勾选就点了，提示先勾选）
  *   三级  卡片标题旁的"已同步 / 未保存"
  * 校验做两遍：表单里先拦一遍（必填、格式），后台保存时再按"同一台设备内名称、地址唯一"查一遍，
  * 后台查出来的问题标回表单对应的字段上。
+ *
+ * 参数关联（2026-12-14）：新设备要用的参数在别的设备上已经配过时，用卡头的"关联参数"挑过来（设备一条参数都没有时列表里
+ * 直接给入口）。关联 = 同一条定义：在任何一台设备上改了它，关联着的设备上那一份一起改；哪台要不一样就"解除关联"。
+ * 表里关联着的参数名字后面带"关联 N 台"的标签，编辑它的表单里写明保存后哪几台一起改、右下角是"解除关联"。
  */
 
 const CATEGORIES = ['采样参数', '配置参数']
 const TYPES = ['uint8', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'bool']
 const ACCESSES = ['只读', '只写', '读写']
-const CATEGORY_FILTERS = [{ value: 'all', label: '全部' }, ...CATEGORIES.map((item) => ({ value: item }))]
+// 筛选的名字并进了下拉框（第一项是"全部分类"）：卡头多了"关联参数"之后，带着标签放不下
+const CATEGORY_FILTERS = [{ value: 'all', label: '全部分类' }, ...CATEGORIES.map((item) => ({ value: item, label: item }))]
 
 /** 新建参数时表单的初始值（和旧界面一致） */
 const BLANK: ParamInput = {
@@ -47,6 +53,16 @@ const BLANK: ParamInput = {
 
 type CategoryFilter = 'all' | string
 
+/** "关联 N 台"：N 是别的设备的台数；停上去说是哪几台 */
+function LinkedTag({ names }: { names: string[] }) {
+  const title = `和${names.map((name) => `「${name}」`).join('')}上的参数是同一条定义：在任何一台设备上改了，其余几台一起改`
+  return (
+    <StatusTag tone="primary" className="shrink-0" title={title}>
+      关联 {names.length} 台
+    </StatusTag>
+  )
+}
+
 export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const { message, confirm } = useFeedback()
   const toast = useRef(message)
@@ -54,21 +70,30 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const deviceList = useStore(devices)
   const deviceId = useStore(currentDevice)
   const [form] = Form.useForm<ParamInput>()
+  const nameInput = useRef<InputRef>(null)
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [params, setParams] = useState<ParamDef[] | null>(null)
+  /** 这台设备一条参数都没有（不是被分类筛选筛空的）：列表里画空态 */
+  const [isEmpty, setIsEmpty] = useState(false)
   const [selected, setSelected] = useState<Key[]>([])
   /** 正在修改的那一条的参数名；null 表示新增 */
   const [original, setOriginal] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [picker, setPicker] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     if (!deviceId) {
       setParams([])
+      setIsEmpty(true)
       return
     }
     try {
-      setParams(await api.param.list({ device_id: deviceId, category }))
+      const list = await api.param.list({ device_id: deviceId, category })
+      // 筛选出空不等于这台设备没有参数：不带筛选再读一遍，真的一条都没有才画空态
+      const empty = !list.length && !(await api.param.list({ device_id: deviceId })).length
+      setParams(list)
+      setIsEmpty(empty)
     } catch (error) {
       // 不把 message 写进依赖（它每次渲染可能不是同一个对象，否则这个函数会跟着变、下面的副作用会反复触发）
       toast.current.error(`读取参数失败：${errorText(error)}`)
@@ -93,6 +118,21 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     const target = params?.find((param) => param.name === selected[0])
     if (!target) message.info('请先在列表里勾选一条参数')
     return target ?? null
+  }
+
+  /** 回到新增（表单清空）；focus 时把光标放进"参数名" */
+  function startNew(focus = false): void {
+    form.resetFields()
+    setOriginal(null)
+    setDirty(false)
+    setSelected([])
+    if (focus) {
+      // 等表单重置画完再放光标，顺带把它滚到看得见的地方
+      requestAnimationFrame(() => {
+        nameInput.current?.nativeElement?.scrollIntoView({ block: 'nearest' })
+        nameInput.current?.focus({ cursor: 'all' })
+      })
+    }
   }
 
   function editSelected(): void {
@@ -120,13 +160,21 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             errors: [text],
           }))
         )
+        // 改的是关联着的参数、在别的设备上撞了名字或地址：整次没保存（字段上写着"在「××」上：…"），再说一声
+        if (result.conflict_devices?.length) {
+          message.error(`没有保存：在关联着的${result.conflict_devices.map((name) => `「${name}」`).join('')}上会和已有的参数冲突`)
+        }
         return
       }
-      message.success(original ? `已保存参数「${result.param.display || result.param.name}」` : '已添加参数')
-      setSelected([])
-      form.resetFields()
-      setOriginal(null)
-      setDirty(false)
+      const label = result.param.display || result.param.name
+      if (!original) {
+        message.success('已添加参数')
+      } else if (result.linked_devices?.length) {
+        message.success(`已保存参数「${label}」，关联着的 ${result.linked_devices.length} 台设备一起改了`)
+      } else {
+        message.success(`已保存参数「${label}」`)
+      }
+      startNew()
       await Promise.all([load(), refreshOverview()])
     } catch (error) {
       message.error(`保存失败：${errorText(error)}`)
@@ -151,16 +199,13 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     })
     if (!ok) return
     try {
+      // 只删这台设备上的那一份；关联着的别的设备不动（组里只剩一台时，后台自动把剩下那一份的关联去掉）
       await api.param.delete({
         device_id: deviceId,
         names: targets.map((param) => param.name),
       })
       setSelected([])
-      if (original && targets.some((param) => param.name === original)) {
-        form.resetFields()
-        setOriginal(null)
-        setDirty(false)
-      }
+      if (original && targets.some((param) => param.name === original)) startNew()
       await Promise.all([load(), refreshOverview()])
     } catch (error) {
       message.error(`删除失败：${errorText(error)}`)
@@ -193,20 +238,62 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     if (!next) return
     try {
       await setCurrentDevice(next)
+      // 侧边栏"实时监控 N 点"是当前设备的采样参数个数：换了设备要重新读一遍，不然停在上一台的数上
+      await refreshOverview()
     } catch (error) {
       message.error(`切换设备失败：${errorText(error)}`)
     }
   }
 
-  // 前九列定宽（和设计稿一样），说明占剩下的；参数名、地址、类型用等宽字
+  /** 别的设备上有参数，才有东西可以关联 */
+  const othersHaveParams = deviceList.some((device) => device.id !== deviceId && device.param_count > 0)
+
+  function openPicker(): void {
+    if (!deviceId) return
+    if (!othersHaveParams) {
+      message.info('别的设备上还没有参数，没有可以关联的：先在别的设备上配好参数，或者在这里自己新增')
+      return
+    }
+    setPicker(true)
+  }
+
+  /** 关联成功之后：重新读一遍（表里多了几行，侧边栏的采样点数、设备表里的参数个数也跟着变） */
+  async function reloadAll(): Promise<void> {
+    setSelected([])
+    await Promise.all([load(), refreshOverview()])
+  }
+
+  /** 解除这一条的关联：这台设备上的那一份改成独立的，以后各改各的；别的设备上那一份不变 */
+  async function unlink(): Promise<void> {
+    if (!deviceId || !original || !edited?.link) return
+    try {
+      await api.param.unlink({ device_id: deviceId, name: original })
+      message.success(`已解除关联：「${edited.display || edited.name}」在这台设备上改成独立的一份，以后各改各的`)
+      await Promise.all([load(), refreshOverview()])
+    } catch (error) {
+      message.error(`解除关联失败：${errorText(error)}`)
+    }
+  }
+
+  // 前九列定宽（和设计稿一样），说明占剩下的；参数名、地址、类型用等宽字。
+  // 参数名那一格在名字后面放"关联 N 台"的标签：外面这层只有 18 高、顶边对齐（行高不变），标签 22 高、上下各多出 2；
+  // 名字太长时截断，停上去看全名
   const columns = useMemo<TableProps<ParamDef>['columns']>(
     () => [
       {
         title: '参数名',
         dataIndex: 'name',
         key: 'name',
-        width: 130,
-        onCell: () => ({ className: 'font-mono' }),
+        width: 176,
+        ellipsis: { showTitle: false },
+        render: (name: string, row) => (
+          <span className="inline-flex h-[18px] max-w-full items-center gap-2 align-top">
+            <span className="min-w-0 truncate font-mono" title={name}>
+              {name}
+            </span>
+            {row.link_devices?.length ? <LinkedTag names={row.link_devices} /> : null}
+          </span>
+        ),
       },
       {
         title: '显示名',
@@ -222,16 +309,16 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         width: 76,
         onCell: () => ({ className: 'font-mono' }),
       },
-      { title: '分类', dataIndex: 'category', key: 'category', width: 96 },
+      { title: '分类', dataIndex: 'category', key: 'category', width: 84 },
       {
         title: '类型',
         dataIndex: 'type',
         key: 'type',
-        width: 84,
+        width: 80,
         onCell: () => ({ className: 'font-mono' }),
       },
-      { title: '权限', dataIndex: 'access', key: 'access', width: 64 },
-      { title: '单位', dataIndex: 'unit', key: 'unit', width: 84 },
+      { title: '权限', dataIndex: 'access', key: 'access', width: 60 },
+      { title: '单位', dataIndex: 'unit', key: 'unit', width: 72 },
       {
         title: '小数',
         dataIndex: 'decimals',
@@ -281,7 +368,10 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     )
   }
 
-  const deviceName = deviceList.find((item) => item.id === deviceId)?.name
+  const deviceName = deviceList.find((item) => item.id === deviceId)?.name ?? ''
+  // 正在修改的那一条（读的是最新的参数表：解除关联、保存之后标签和说明跟着变）
+  const edited = original ? params?.find((param) => param.name === original) : undefined
+  const linkedDevices = edited?.link_devices ?? []
 
   return (
     <div className="page h-full">
@@ -299,7 +389,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           />,
         ]}
       />
-      {/* 操作都在卡头右边（设计稿）：五个按钮、分类筛选 */}
+      {/* 操作都在卡头右边（设计稿）：六个按钮、分类筛选（它的标签并进了下拉框） */}
       <Card
         size="small"
         title={
@@ -310,17 +400,11 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         }
         extra={
           <>
-            <Button
-              size="small"
-              icon={<Plus />}
-              onClick={() => {
-                form.resetFields()
-                setOriginal(null)
-                setDirty(false)
-                setSelected([])
-              }}
-            >
+            <Button size="small" icon={<Plus />} onClick={() => startNew()}>
               新增参数
+            </Button>
+            <Button size="small" icon={<Link />} onClick={openPicker}>
+              关联参数
             </Button>
             <Button size="small" icon={<Pencil />} onClick={editSelected}>
               编辑勾选
@@ -334,10 +418,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             <Button size="small" type="text" icon={<ArrowDown />} onClick={() => void move('down')}>
               下移
             </Button>
-            <ControlLabel>分类筛选</ControlLabel>
             <Select
               aria-label="分类筛选"
-              style={{ width: 110 }}
+              style={{ width: 112 }}
               value={category}
               onChange={setCategory}
               options={CATEGORY_FILTERS}
@@ -345,24 +428,46 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           </>
         }
       >
-        {/* 卡片包住全部的行，参数多了整页滚动；表头贴着滚动区的顶边 */}
-        <div>
-          <Table
-            sticky
-            rowKey="name"
-            size="small"
-            className="rows-36"
-            loading={params === null}
-            columns={columns}
-            dataSource={params ?? []}
-            pagination={false}
-            rowSelection={{
-              selectedRowKeys: selected,
-              onChange: setSelected,
-              columnWidth: 44,
-            }}
-          />
-        </div>
+        {isEmpty ? (
+          // 一条参数都没有：列表里是空态，直接给两个入口（别的设备上有参数才给"关联"）。两个都是次要按钮——这一页的主按钮是表单的"保存定义"
+          <EmptyHint
+            icon={<Inbox size={28} />}
+            testId="params-empty"
+            action={
+              <div className="flex gap-2">
+                {othersHaveParams && (
+                  <Button icon={<Link />} onClick={openPicker}>
+                    从其他设备关联参数
+                  </Button>
+                )}
+                <Button icon={<Plus />} onClick={() => startNew(true)}>
+                  自己新增一条
+                </Button>
+              </div>
+            }
+          >
+            「{deviceName}」还没有参数
+          </EmptyHint>
+        ) : (
+          // 卡片包住全部的行，参数多了整页滚动；表头贴着滚动区的顶边
+          <div>
+            <Table
+              sticky
+              rowKey="name"
+              size="small"
+              className="rows-36"
+              loading={params === null}
+              columns={columns}
+              dataSource={params ?? []}
+              pagination={false}
+              rowSelection={{
+                selectedRowKeys: selected,
+                onChange: setSelected,
+                columnWidth: 44,
+              }}
+            />
+          </div>
+        )}
       </Card>
 
       <Card
@@ -370,7 +475,13 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         title={
           <Space size={8}>
             {original ? `编辑参数：${original}` : '新增参数'}
+            {linkedDevices.length ? <LinkedTag names={linkedDevices} /> : null}
             <StatusTag tone="muted">表单</StatusTag>
+            {linkedDevices.length ? (
+              <span className="text-xs font-normal text-fg-secondary">
+                保存后，{linkedDevices.map((name) => `「${name}」`).join('')}上的这条参数一起改。
+              </span>
+            ) : null}
           </Space>
         }
       >
@@ -396,7 +507,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                 },
               ]}
             >
-              <Input placeholder="如：temperature" aria-label="参数名" />
+              <Input ref={nameInput} placeholder="如：temperature" aria-label="参数名" />
             </Form.Item>
             <Form.Item
               name="display"
@@ -468,21 +579,28 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
               保存定义
             </Button>
             {(original || dirty) && (
-              <Button
-                type="text"
-                onClick={() => {
-                  form.resetFields()
-                  setOriginal(null)
-                  setDirty(false)
-                  setSelected([])
-                }}
-              >
+              <Button type="text" onClick={() => startNew()}>
                 取消修改
+              </Button>
+            )}
+            {/* 正在改的是关联着的参数：右下角给它"解除关联"（这台设备的那一份改成独立的） */}
+            {edited?.link && (
+              <Button type="text" className="ml-auto" icon={<LinkOff />} onClick={() => void unlink()}>
+                解除关联
               </Button>
             )}
           </div>
         </Form>
       </Card>
+
+      {picker && deviceId && (
+        <ParamLinkDialog
+          deviceId={deviceId}
+          deviceName={deviceName}
+          onClose={() => setPicker(false)}
+          onLinked={reloadAll}
+        />
+      )}
     </div>
   )
 }

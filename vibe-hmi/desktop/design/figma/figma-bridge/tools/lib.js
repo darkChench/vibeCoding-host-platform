@@ -5,7 +5,7 @@
 
 const C = {
   bg: 'color/bg', surface: 'color/surface', alt: 'color/surface/alt',
-  text: 'color/text/primary', sub: 'color/text/secondary', border: 'color/border',
+  text: 'color/text/primary', sub: 'color/text/secondary', border: 'color/border', divider: 'color/divider',
   primary: 'color/primary', soft: 'color/primary/soft', onPrimary: 'color/on/primary',
   success: 'color/success', successSoft: 'color/success/soft',
   warning: 'color/warning', warningSoft: 'color/warning/soft',
@@ -65,9 +65,13 @@ const ICON = {
   code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
   gauge: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
-  // 收起 / 展开侧栏(三道线,中间一道带箭头;照用户给的参考图)
-  menuFold: '<path d="M4 6h16"/><path d="M4 18h16"/><path d="m10 9-3 3 3 3"/><path d="M13 12h7"/>',
-  menuUnfold: '<path d="M4 6h16"/><path d="M4 18h16"/><path d="m7 9 3 3-3 3"/><path d="M4 12h7"/>',
+  // 收起 / 展开侧栏:三道线,中间那道让出一个实心的小三角箭头(2026-12-14 照寄存器管理系统的图标改的,用户定的;
+  // 原来是空心的人字箭头)。图形是 Arco 的 IconMenuFold / IconMenuUnfold(视图盒 48、线宽 4,等比缩到视图盒 24、线宽 2):
+  // 闭合的小三角被 2 宽的描边盖满,看上去就是实心的
+  menuFold: '<path d="M21 5.5H3"/><path d="M21 12H11"/><path d="M21 18.5H3"/><path d="M6.83 13.456l-2.41-1.559 2.41-1.559v3.118Z"/>',
+  menuUnfold: '<path d="M3 5.5h18"/><path d="M11 12h10"/><path d="M3 18.5h18"/><path d="M4 10.441 6.41 12 4 13.559v-3.118Z"/>',
+  // 断开的链接("解除关联"),Lucide 1.86 的 link-off
+  linkOff: '<path d="M11.328 5.672 12.5 4.5a5 5 0 0 0 8.415 3.51A5 5 0 0 1 19.5 11.5l-1.172 1.172"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="M14.828 9.172 15 9"/><path d="m2 2 20 20"/><path d="m9 15 3-3"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -119,14 +123,6 @@ function Tag(text, tone = 'default', o = {}) {
   });
 }
 
-/** 胶囊:标签的大号,给"当前状态"用 */
-function Pill(text, tone = 'default', o = {}) {
-  const t = TONE[tone] || TONE.default;
-  return Row([o.icon ? Icon(o.icon, 16, t.color) : null, T(text, { style: 'caption', bold: true, color: t.color })], {
-    name: o.name || '胶囊/' + text, h: 32, padding: [0, 12], gap: 6, crossAlign: 'center', radius: 16, fill: t.soft,
-  });
-}
-
 const BTN = {
   primary: { fill: C.primary, color: C.onPrimary },
   secondary: { fill: C.alt, color: C.text },
@@ -145,10 +141,18 @@ function Button(text, o = {}) {
   });
 }
 
+/**
+ * 图标按钮。默认是 36 的白底细边框方块、18 的次要色图标。
+ * ghost 是没有底、没有边框的那一种(2026-12-14 照寄存器系统改的,用户定的):36 见方、鼠标停上去是浅灰底;
+ * 顶栏的三个图标按钮(收起 / 展开菜单、高级设置、主题)都是它。顶栏重做成 64 高的那一次,它从 32 见方、16 号图标
+ * 改成 36 见方、18 号图标,和顶栏里别的控件一样高(组件样张里画了平时和悬停两个状态)。size / color / w / h / fill / stroke 都能单独改
+ */
 function IconButton(icon, o = {}) {
-  return Row([Icon(icon, o.size || 18, o.color || C.sub)], {
+  const g = !!o.ghost;
+  return Row([Icon(icon, o.size || 18, o.color || (g ? C.primary : C.sub))], {
     name: '图标按钮/' + (o.name || icon), w: o.w || 36, h: o.h || 36, align: 'center', crossAlign: 'center', radius: 'radius/sm',
-    fill: o.fill === undefined ? C.surface : o.fill, stroke: o.stroke === undefined ? C.border : o.stroke, ...(o.onClick ? { onClick: o.onClick } : {}),
+    fill: o.fill === undefined ? (g ? null : C.surface) : o.fill, stroke: o.stroke === undefined ? (g ? null : C.border) : o.stroke,
+    ...(o.onClick ? { onClick: o.onClick } : {}),
   });
 }
 
@@ -166,6 +170,25 @@ function Input(value, o = {}) {
     name: o.name || '输入框', w: o.grow ? undefined : (o.w || 200), grow: o.grow, h: o.h || 36, padding: [0, 12], gap: 8, crossAlign: 'center', radius: 'radius/sm',
     fill: o.readonly ? C.alt : C.surface, stroke: o.focus ? C.primary : C.border, strokeWeight: o.focus ? 2 : 1,
   });
+}
+
+/** 只读的值标签(顶栏的通信格式 8N1):和下拉框一样高、一样的圆角和细边,浅灰底、没有箭头,看得出是只读的 */
+function ValueLabel(text, o = {}) {
+  return Row([T(text, { style: 'body', grow: 1 })], {
+    name: o.name || '只读标签/' + text, w: o.w || 56, h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: C.alt, stroke: C.border,
+  });
+}
+
+/**
+ * 连接状态标签(顶栏):已连接是绿色圆点 +「已连接」(成功色的浅底、成功色的字),未连接是灰色圆点 +「未连接」(浅灰底、次要色的字)。
+ * 36 高,和旁边的按钮一样高;宽是固定的,两种状态一样宽,连接、断开时右边的按钮不跳
+ */
+function ConnStatus(connected) {
+  const on = !!connected;
+  return Row([
+    { type: 'rect', name: '圆点', w: 8, h: 8, radius: 4, fill: on ? C.success : C.sub },
+    T(on ? '已连接' : '未连接', { style: 'body', bold: true, color: on ? C.success : C.sub }),
+  ], { name: '连接状态/' + (on ? '已连接' : '未连接'), w: 84, h: 36, padding: [0, 12], gap: 6, align: 'center', crossAlign: 'center', radius: 'radius/sm', fill: on ? C.successSoft : C.alt });
 }
 
 function Switch(on) {
@@ -245,6 +268,8 @@ function Card(o = {}) {
  * 表格:一行表头(浅底、次要色小字)+ 等高的行(行间细线)。
  * columns: [{ title, w(数字或省略=均分剩余宽度), align: 'right', mono, color }]
  * rows: 二维数组;单元格可以是字符串,也可以是一个节点(标签、按钮……)
+ * checkbox 时 checked 是勾上的行、selected 是浅蓝底的行;disabled 是勾不了的行(只画一个浅一半的空框,
+ * 格子里的字要调用方自己画成次要色;2026-12-14 参数关联的挑选框加的)
  */
 function Table(o) {
   const rowH = o.rowH || 40;
@@ -253,7 +278,10 @@ function Table(o) {
   const cells = (values, header, rowIndex) => {
     const out = [];
     if (o.checkbox) {
-      out.push(Row([Checkbox(!header && (o.checked || []).includes(rowIndex))], { name: header ? '表头/勾选' : '勾选', w: 44, h: header ? headH : rowH, padding: [0, 12], crossAlign: 'center' }));
+      const off = !header && (o.disabled || []).includes(rowIndex);
+      out.push(Row([off
+        ? Row([], { name: '勾选框', w: 16, h: 16, radius: 4, fill: C.surface, stroke: C.border, opacity: 0.45 })
+        : Checkbox(!header && (o.checked || []).includes(rowIndex))], { name: header ? '表头/勾选' : '勾选', w: 44, h: header ? headH : rowH, padding: [0, 12], crossAlign: 'center' }));
     }
     columns.forEach((col, ci) => {
       const raw = values ? values[ci] : null;
@@ -510,24 +538,46 @@ function Sidebar(o = {}) {
   ], { name: '侧栏', w: 240, h: 'fill', fill: C.surface, stroke: C.border, strokeSides: 'right' });
 }
 
+// 顶栏里工作区的名字(界面里是同一个值:ui.tsx 的 WORKSPACE_NAME)
+const WORKSPACE_NAME = '设备调试工作台';
+
+// 右边三组之间的那道细线
+const groupDivider = () => ({ type: 'rect', name: '组分隔线', w: 1, h: 20, fill: C.border });
+
 /**
- * 顶栏:最左边是收起 / 展开侧栏的按钮(两种状态下在同一个位置),然后是连接状态;右边串口、波特率、串口设置、连接/断开、主题。
- * collapsed 决定画"收起"还是"展开";onToggle 是点了以后跳去的画板名(不写就不连原型)
+ * 顶栏(2026-12-14 按用户给的需求重做;在此之前是 56 高、和内容区同一个底,串口参数悬在中间,不显示连接状态):
+ * 64 高、纯白的底,下面一道极浅的分隔线。从左到右四个层次——
+ *   工作区入口(收起 / 展开侧栏的按钮 + 工作区名)→ 通信配置(串口、波特率、通信格式、高级设置)
+ *   → 连接状态(圆点 + 文字的标签,连接 / 断开)→ 系统操作(主题)。
+ * 右边三组之间是一道 20 高的细线、两侧各 12;组里的控件一律 36 高、间距 8;三个图标按钮都是无边框的那种。
+ * 第二行(页头)还是页面标题、说明和这一页的控件,不重复工作区名。
+ * collapsed 决定画收起还是展开;onToggle 是点了以后跳去的画板名(不写就不连原型);
+ * hasPort 写 false 是没有可选的串口(下拉框写未发现串口、连接是灰的),不写就是有
  */
 function TopBar(o = {}) {
   const connected = !!o.connected;
+  const noPort = !connected && o.hasPort === false;
   return Row([
-    IconButton(o.collapsed ? 'menuUnfold' : 'menuFold', { name: o.collapsed ? '展开菜单' : '收起菜单', onClick: o.onToggle }),
-    Pill(connected ? 'COM47 已连接' : '未连接', connected ? 'success' : 'warning', { icon: connected ? 'circleCheck' : 'circleX', name: '连接状态' }),
-    T('8 数据位 · 无校验 · 1 停止位', { style: 'caption', color: C.sub }),
     Row([
-      Select(connected || o.hasPort ? 'COM47' : '未发现串口', { w: 124, name: '串口', placeholder: !connected && !o.hasPort }),
-      Select(o.baud || '9600', { w: 96, name: '波特率' }),
-      IconButton('sliders', { name: '串口设置' }),
-      connected ? Button('断开', { kind: 'secondary', icon: 'unplug' }) : Button('连接', { kind: 'primary', icon: 'plug' }),
-      IconButton('moon', { name: '主题' }),
-    ], { name: '连接控件', gap: 8, crossAlign: 'center' }),
-  ], { name: '顶栏', w: 'fill', h: 56, padding: [0, 24], gap: 12, align: 'spaceBetween', crossAlign: 'center' });
+      IconButton(o.collapsed ? 'menuUnfold' : 'menuFold', { ghost: true, name: o.collapsed ? '展开菜单' : '收起菜单', onClick: o.onToggle }),
+      T(WORKSPACE_NAME, { style: 'body', bold: true, name: '工作区名' }),
+    ], { name: '工作区入口', gap: 12, crossAlign: 'center' }),
+    Row([
+      Row([
+        Select(noPort ? '未发现串口' : 'COM47', { w: 124, name: '串口', placeholder: noPort }),
+        Select(o.baud || '9600', { w: 96, name: '波特率' }),
+        ValueLabel(o.format || '8N1', { w: 56, name: '通信格式' }),
+        IconButton('sliders', { ghost: true, color: C.sub, name: '高级设置' }),
+      ], { name: '通信配置', gap: 8, crossAlign: 'center' }),
+      groupDivider(),
+      Row([
+        ConnStatus(connected),
+        connected ? Button('断开', { kind: 'secondary', icon: 'unplug' }) : Button('连接', { kind: 'primary', icon: 'plug', disabled: noPort }),
+      ], { name: '连接状态', gap: 8, crossAlign: 'center' }),
+      groupDivider(),
+      IconButton('moon', { ghost: true, color: C.sub, name: '主题' }),
+    ], { name: '功能区', gap: 12, crossAlign: 'center' }),
+  ], { name: '顶栏', w: 'fill', h: 64, padding: [0, 24], gap: 16, align: 'spaceBetween', crossAlign: 'center', fill: C.surface, stroke: C.divider, strokeSides: 'bottom' });
 }
 
 /**
@@ -560,6 +610,7 @@ function Page(o) {
  * 对话框(连同遮罩):盖在页面上的两层,加在 Page 的 overlay 里。
  * 在整扇窗口(含侧栏、顶栏)里水平、垂直都居中——用一个透明的大画框做居中层,对话框多高都自动居中(2026-12-12 用户定的;
  * 在此之前是在侧栏右边的主区里居中,比窗口中心偏右半个侧栏)。areaH 是画板的高度(默认 800;组件样张那一帧更高)。
+ * w 是宽度(默认 520);footNote 是按钮行左边的一句小字(挑选类的对话框写"已勾选 n 条",2026-12-14 参数关联加的)。
  */
 function Dialog(o) {
   const height = o.areaH || 800;
@@ -569,8 +620,10 @@ function Dialog(o) {
   const box = Col([
     Row([o.icon ? Icon(o.icon, 20, tone ? tone.color : C.primary) : null, T(o.title, { style: 'title', name: '标题' })], { name: '标题行', gap: 10, crossAlign: 'center' }),
     ...[].concat(o.body || []).filter(Boolean),
-    // 按钮靠右、主操作在最右:这一行要撑满宽度,不写 w 就只有按钮那么宽,会贴在左边
-    Row(o.buttons || [], { name: '按钮行', w: 'fill', gap: 12, align: 'end', crossAlign: 'center' }),
+    // 按钮靠右、主操作在最右:这一行要撑满宽度,不写 w 就只有按钮那么宽,会贴在左边。
+    // 有 footNote 时它占满左边的剩余宽度,按钮还是靠右
+    Row(o.footNote ? [T(o.footNote, { style: 'caption', color: C.sub, grow: 1, name: '脚注' })].concat(o.buttons || []) : (o.buttons || []),
+      { name: '按钮行', w: 'fill', gap: 12, align: 'end', crossAlign: 'center' }),
   ], { name: o.name || '对话框', w: width, h: 'hug', padding: 24, gap: 16, fill: C.surface, radius: 'radius/md', clip: false });
   return [scrim, { name: '居中层', layout: 'vertical', x: 0, y: 0, w: 1280, h: height, fill: null, align: 'center', crossAlign: 'center', children: [box] }];
 }
@@ -597,6 +650,6 @@ function toPoints(values, box, lo, hi) {
 }
 
 module.exports = {
-  C, TONE, CHART, T, Icon, Row, Col, Tag, Pill, Button, IconButton, Select, Input, Switch, Checkbox, Segmented, Field, InfoRow, Log, Empty,
-  Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, PRODUCT_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
+  C, TONE, CHART, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, ValueLabel, ConnStatus, Switch, Checkbox, Segmented, Field, InfoRow, Log, Empty,
+  Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, PRODUCT_NAME, WORKSPACE_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
 };

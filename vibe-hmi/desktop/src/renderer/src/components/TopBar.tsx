@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { App as AntApp, Button, Popover, Select } from 'antd'
-import { CircleCheck, CircleX, MenuFold, MenuUnfold, Moon, Plug, SlidersHorizontal, Sun, Unplug } from './icons'
+import { MenuFold, MenuUnfold, Moon, Plug, SlidersHorizontal, Unplug } from './icons'
 import { api } from '../api'
 import { errorText } from '../lib/hmi'
 import { useStore } from '../lib/store'
@@ -10,6 +10,7 @@ import {
   BAUDRATES,
   DATA_BITS,
   describeFormat,
+  formatCode,
   PARITIES,
   serialSettings,
   setSerialSetting,
@@ -17,18 +18,21 @@ import {
   type SerialSettings
 } from '../state/serialSettings'
 import { setTheme, theme } from '../state/theme'
-import { Pill, IconButton } from './ui'
+import { IconButton, WORKSPACE_NAME } from './ui'
 
 const toOptions = (values: (string | number)[]) => values.map((value) => ({ value: String(value), label: String(value) }))
 
 /**
- * 顶栏：在主区的最上面，每一页都有。从左到右：收起 / 展开导航的按钮、串口连接状态、串口参数；
- * 右边是串口、波特率两个下拉框，串口设置，连接 / 断开，主题切换。
+ * 顶栏：在主区的最上面，每一页都有。64 高、纯白的底，下面一道极浅的分隔线（2026-12-14 按用户给的需求重做）。
+ * 从左到右四个层次：工作区入口（收起 / 展开导航的按钮 + 工作区名）→ 通信配置（串口、波特率、通信格式的只读标签"8N1"、
+ * 串口设置）→ 连接状态（圆点 + 文字的标签，连接 / 断开）→ 系统操作（主题切换）。右边三组之间一道细线。
  *
- * 连接控件放在顶栏，在任何页面都能直接连。只留串口和波特率两个下拉框，
+ * 连接控件放在顶栏，在任何页面都能直接连。只留串口和波特率两个下拉框，通信格式压成"8N1"的只读标签，
  * 数据位、校验位、停止位收进"串口设置"弹出层里——平时用不到，摆在明处只会把顶栏挤满。
  *
  * 操作的档次：没连上时"连接"是全屏唯一的主操作；连上以后它退成"断开"（次要），主操作让给当前页面。
+ * 连接状态单独用一个标签说（已连接：绿色圆点 + 已连接；未连接：灰色圆点 + 未连接）——标签的宽是固定的，
+ * 连接、断开时右边的按钮不跳。当天早些时候用户定过"顶栏不显示连接状态"，下午重新设计顶栏时要了回来，以新的为准。
  */
 export function TopBar({
   collapsed,
@@ -143,58 +147,76 @@ export function TopBar({
     </div>
   )
 
-  const format = describeFormat({ baud, dataBits, parity, stopBits })
+  // 通信格式：标签上写缩写（8N1），全称放在鼠标停上去的提示里
+  const format = formatCode({ dataBits, parity, stopBits })
+  const formatText = describeFormat({ baud, dataBits, parity, stopBits })
 
   return (
     <header className="topbar">
-      {/* 四样东西两端对齐、中间均分（设计稿的排法）：收起 / 展开菜单、连接状态、串口参数、右边的连接控件 */}
-      <IconButton label={collapsed ? '展开菜单' : '收起菜单'} onClick={onToggleCollapse}>
-        {collapsed ? <MenuUnfold size={18} /> : <MenuFold size={18} />}
-      </IconButton>
-      <Pill tone={connected ? 'ok' : 'warn'} icon={connected ? <CircleCheck size={16} /> : <CircleX size={16} />}>
-        {connected ? `${state?.port} 已连接` : '未连接'}
-      </Pill>
-      <span className="topbar-format" data-testid="serial-params">
-        {format}
-      </span>
+      {/* 左边：工作区入口——收起 / 展开菜单（无边框、主色图标的那一种，2026-12-14 照用户另一个项目「寄存器管理系统」改的）+ 工作区名 */}
+      <div className="topbar-left">
+        <IconButton label={collapsed ? '展开菜单' : '收起菜单'} className="icon-btn-ghost" onClick={onToggleCollapse}>
+          {collapsed ? <MenuUnfold size={18} /> : <MenuFold size={18} />}
+        </IconButton>
+        <span className="topbar-workspace">{WORKSPACE_NAME}</span>
+      </div>
+      {/* 右边三组：通信配置 | 连接状态 | 系统操作，组和组之间一道细线 */}
       <div className="topbar-right">
-        <Select
-          aria-label="串口"
-          style={{ width: 124 }}
-          value={port || undefined}
-          placeholder="未发现串口"
-          disabled={locked}
-          loading={scanning}
-          options={ports.map((name) => ({ value: name, label: name }))}
-          onChange={setPort}
-          onOpenChange={(open) => void onPortDropdownOpen(open)}
-          popupMatchSelectWidth={false}
-        />
-        <Select
-          aria-label="波特率"
-          style={{ width: 96 }}
-          value={baud}
-          disabled={locked}
-          options={toOptions(BAUDRATES)}
-          onChange={(value) => setSerialSetting('baud', value)}
-          popupMatchSelectWidth={false}
-        />
-        {/* 弹出层的根节点带 topbar-popover 类：里面的下拉框连着的时候不能用，但样子不变（见 styles.css） */}
-        <Popover content={settings} trigger="click" placement="bottomRight" classNames={{ root: 'topbar-popover' }}>
-          <IconButton label="串口设置">
-            <SlidersHorizontal size={18} />
-          </IconButton>
-        </Popover>
-        <Button
-          type={connected ? 'default' : 'primary'}
-          icon={connected ? <Unplug /> : <Plug />}
-          disabled={disabled || (!connected && !port)}
-          onClick={() => void toggleConnection()}
+        <div className="topbar-group">
+          <Select
+            aria-label="串口"
+            style={{ width: 124 }}
+            value={port || undefined}
+            placeholder="未发现串口"
+            disabled={locked}
+            loading={scanning}
+            options={ports.map((name) => ({ value: name, label: name }))}
+            onChange={setPort}
+            onOpenChange={(open) => void onPortDropdownOpen(open)}
+            popupMatchSelectWidth={false}
+          />
+          <Select
+            aria-label="波特率"
+            style={{ width: 96 }}
+            value={baud}
+            disabled={locked}
+            options={toOptions(BAUDRATES)}
+            onChange={(value) => setSerialSetting('baud', value)}
+            popupMatchSelectWidth={false}
+          />
+          <span className="topbar-format" data-testid="serial-params" title={formatText}>
+            {format}
+          </span>
+          {/* 弹出层的根节点带 topbar-popover 类：里面的下拉框连着的时候不能用，但样子不变（见 styles.css） */}
+          <Popover content={settings} trigger="click" placement="bottomRight" classNames={{ root: 'topbar-popover' }}>
+            <IconButton label="串口设置" className="icon-btn-ghost icon-btn-muted">
+              <SlidersHorizontal size={18} />
+            </IconButton>
+          </Popover>
+        </div>
+        <span className="topbar-divider" aria-hidden="true" />
+        <div className="topbar-group">
+          <span className={`topbar-status${connected ? ' is-on' : ''}`} role="status" data-testid="serial-status">
+            <span className="topbar-status-dot" aria-hidden="true" />
+            {connected ? '已连接' : '未连接'}
+          </span>
+          <Button
+            type={connected ? 'default' : 'primary'}
+            icon={connected ? <Unplug /> : <Plug />}
+            disabled={disabled || (!connected && !port)}
+            onClick={() => void toggleConnection()}
+          >
+            {connected ? '断开' : '连接'}
+          </Button>
+        </div>
+        <span className="topbar-divider" aria-hidden="true" />
+        {/* 图标两种主题下都是月亮（照设计稿；2026-12-14 之前深色下画的是太阳）。点了切到另一种主题，无障碍标签和提示照实说切到哪个 */}
+        <IconButton
+          label={dark ? '切换到浅色' : '切换到深色'}
+          className="icon-btn-ghost icon-btn-muted"
+          onClick={() => setTheme(dark ? 'light' : 'dark')}
         >
-          {connected ? '断开' : '连接'}
-        </Button>
-        <IconButton label={dark ? '切换到浅色' : '切换到深色'} onClick={() => setTheme(dark ? 'light' : 'dark')}>
-          {dark ? <Sun size={18} /> : <Moon size={18} />}
+          <Moon size={18} />
         </IconButton>
       </div>
     </header>

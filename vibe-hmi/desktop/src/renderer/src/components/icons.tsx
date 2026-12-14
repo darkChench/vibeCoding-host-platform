@@ -30,6 +30,7 @@ import {
   Info as InfoIcon,
   LayoutGrid as LayoutGridIcon,
   Link as LinkIcon,
+  LinkOff as LinkOffIcon,
   Moon as MoonIcon,
   Pause as PauseIcon,
   Pencil as PencilIcon,
@@ -69,18 +70,20 @@ function sized(Icon: LucideIcon, size: number) {
 
 const at16 = (Icon: LucideIcon) => sized(Icon, 16)
 
-// 收起 / 展开侧栏（三道线，中间一道带箭头）。Lucide 没有这两个，路径和设计稿一样
+// 收起 / 展开侧栏：三道线，中间那道让出一个实心的小三角箭头（2026-12-14 照用户另一个项目「寄存器管理系统」的图标改的，用户定的；
+// 在此之前是空心的人字箭头）。Lucide 没有这两个；图形是 Arco 的 IconMenuFold / IconMenuUnfold 从 48 的视图盒等比缩到 24、线宽 2，
+// 和设计稿 lib.js 的 ICON 是同一段路径。闭合的小三角被 2 宽的描边盖满，看上去就是实心的
 const MenuFoldIcon = createLucideIcon('MenuFold', [
-  ['path', { d: 'M4 6h16', key: '1' }],
-  ['path', { d: 'M4 18h16', key: '2' }],
-  ['path', { d: 'm10 9-3 3 3 3', key: '3' }],
-  ['path', { d: 'M13 12h7', key: '4' }]
+  ['path', { d: 'M21 5.5H3', key: '1' }],
+  ['path', { d: 'M21 12H11', key: '2' }],
+  ['path', { d: 'M21 18.5H3', key: '3' }],
+  ['path', { d: 'M6.83 13.456l-2.41-1.559 2.41-1.559v3.118Z', key: '4' }]
 ])
 const MenuUnfoldIcon = createLucideIcon('MenuUnfold', [
-  ['path', { d: 'M4 6h16', key: '1' }],
-  ['path', { d: 'M4 18h16', key: '2' }],
-  ['path', { d: 'm7 9 3 3-3 3', key: '3' }],
-  ['path', { d: 'M4 12h7', key: '4' }]
+  ['path', { d: 'M3 5.5h18', key: '1' }],
+  ['path', { d: 'M11 12h10', key: '2' }],
+  ['path', { d: 'M3 18.5h18', key: '3' }],
+  ['path', { d: 'M4 10.441 6.41 12 4 13.559v-3.118Z', key: '4' }]
 ])
 
 export const LayoutGrid = at16(LayoutGridIcon)
@@ -96,6 +99,8 @@ export const History = at16(HistoryIcon)
 export const Settings = at16(SettingsIcon)
 export const Bot = at16(BotIcon)
 export const Link = at16(LinkIcon)
+// 参数关联（2026-12-14）："解除关联"
+export const LinkOff = at16(LinkOffIcon)
 export const Sun = at16(SunIcon)
 export const Moon = at16(MoonIcon)
 export const MenuFold = at16(MenuFoldIcon)

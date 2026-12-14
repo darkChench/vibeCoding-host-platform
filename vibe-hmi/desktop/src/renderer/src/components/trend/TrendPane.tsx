@@ -27,6 +27,8 @@ export interface TrendPaneProps {
   others: CardModel[]
   /** 正在被拖动排序 */
   dragging: boolean
+  /** "独立"画法（每张图只有一条曲线）：菜单里不放"移到分组" */
+  single?: boolean
   onDragStart: (cardId: string, event: ReactPointerEvent<HTMLElement>) => void
   /** 鼠标在图上移动（time 是停在的那一刻）和离开（time、at 是 null） */
   onHover: (time: number | null, at: HoverAt | null) => void
@@ -81,7 +83,7 @@ export function PaneValues({ card }: { card: Pick<CardModel, 'curves' | 'values'
   )
 }
 
-export function TrendPane({ controller, card, window, hover, height, others, dragging, onDragStart, onHover }: TrendPaneProps) {
+export function TrendPane({ controller, card, window, hover, height, others, dragging, single, onDragStart, onHover }: TrendPaneProps) {
   const { token } = theme.useToken()
   const [menuOpen, setMenuOpen] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
@@ -122,20 +124,25 @@ export function TrendPane({ controller, card, window, hover, height, others, dra
       )
     },
     { type: 'divider' },
-    // 一条曲线的图：直接列出去处；几条曲线的图：先选曲线（把"压力"从"压力·密度"里单独拆出去）
-    card.curves.length === 1
-      ? { key: 'move', label: '移到分组', children: targets(card.curves[0].name), popupClassName: 'trend-popup' }
-      : {
-          key: 'move',
-          label: '移到分组',
-          popupClassName: 'trend-popup',
-          children: card.curves.map((curve) => ({
-            key: `pick:${curve.name}`,
-            label: curve.display,
-            popupClassName: 'trend-popup',
-            children: targets(curve.name)
-          }))
-        },
+    // 一条曲线的图：直接列出去处；几条曲线的图：先选曲线（把"压力"从"压力·密度"里单独拆出去）。
+    // "独立"画法里每张图本来就只有一条曲线，没有这一项
+    ...(single
+      ? []
+      : [
+          card.curves.length === 1
+            ? { key: 'move', label: '移到分组', children: targets(card.curves[0].name), popupClassName: 'trend-popup' }
+            : {
+                key: 'move',
+                label: '移到分组',
+                popupClassName: 'trend-popup',
+                children: card.curves.map((curve) => ({
+                  key: `pick:${curve.name}`,
+                  label: curve.display,
+                  popupClassName: 'trend-popup',
+                  children: targets(curve.name)
+                }))
+              }
+        ]),
     {
       key: 'hide',
       danger: true,

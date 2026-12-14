@@ -27,11 +27,18 @@ import { TIME_RANGES, type TimeRange } from './timeRanges'
  * ECharts 的实例归各张图卡自己管（建、跟着尺寸变、销毁），这里不碰。
  */
 
-/** 三种画法：分组独立分图（默认）、多纵轴叠加、归一化 */
-export type TrendMode = 'group' | 'stack' | 'normalized'
+/**
+ * 画法：分组独立分图（默认）、多纵轴叠加、归一化，再加"独立"——每条曲线自己一张图。
+ * "独立"是 2026-12-14 用户提的：想看每条曲线自己的图时，不用再一条一条"移到分组 → 单独成一张图"。
+ * 它不改存下来的分组和那时选的画法，再按一次就回到原来的样子
+ */
+export type TrendMode = 'group' | 'stack' | 'normalized' | 'single'
 
-/** 最多同时显示几条曲线（用户 2026-12-04 需求里定的） */
-export const MAX_CURVES = 10
+/** 最多同时显示几条曲线（2026-12-04 用户定 10，2026-12-14 改成 30） */
+export const MAX_CURVES = 30
+
+/** "独立"画法里图的 id：single:<曲线名>（不写进存下来的分组里） */
+const SINGLE_PREFIX = 'single:'
 
 /** 显示设置存在界面的本地存储里，每台设备一份：vibe-hmi:trend:<设备id> */
 const CONFIG_KEY = 'vibe-hmi:trend:'
@@ -60,11 +67,18 @@ interface CardConfig {
 }
 
 interface Config {
-  mode: TrendMode
+  /** 三种多曲线的画法里选的那一种（"独立"开着时也留着，关掉"独立"就回到它） */
+  mode: Exclude<TrendMode, 'single'>
+  /** "独立"开着：每条曲线自己一张图 */
+  single?: boolean
   hidden: string[]
   autoLayout: boolean
   cards: CardConfig[]
   autoRange: boolean
+  /** "独立"里各张图自己的纵轴设置（按曲线名）；没设过的照这条曲线在分组里那张图的 */
+  singleY?: Record<string, YSetting>
+  /** "独立"里图的先后（曲线名）；没记过的按参数的次序排在后面 */
+  singleOrder?: string[]
 }
 
 export interface TrendCurve extends CurveDef {
@@ -130,6 +144,7 @@ function loadConfig(deviceId: string | null): Config {
     const saved = JSON.parse(raw) as Partial<Config>
     return {
       mode: saved.mode === 'stack' || saved.mode === 'normalized' ? saved.mode : 'group',
+      ...(saved.single ? { single: true } : {}),
       hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((name) => typeof name === 'string') : [],
       autoLayout: saved.autoLayout !== false,
       cards: Array.isArray(saved.cards)
@@ -137,7 +152,9 @@ function loadConfig(deviceId: string | null): Config {
             .filter((card) => card && typeof card.id === 'string' && Array.isArray(card.curves))
             .map((card) => ({ id: card.id, curves: card.curves.filter((name) => typeof name === 'string'), ...(card.y ? { y: card.y } : {}) }))
         : [],
-      autoRange: saved.autoRange !== false
+      autoRange: saved.autoRange !== false,
+      ...(saved.singleY && typeof saved.singleY === 'object' ? { singleY: saved.singleY } : {}),
+      ...(Array.isArray(saved.singleOrder) ? { singleOrder: saved.singleOrder.filter((name) => typeof name === 'string') } : {})
     }
   } catch {
     return fresh
@@ -224,12 +241,23 @@ export class TrendController {
     })
   }
 
+  /** 换画法。'single' 是打开"独立"；其余三种之间换，"独立"开着时顺手关掉 */
   setMode(mode: TrendMode): void {
-    if (this.config.mode === mode) return
+    if (mode === 'single') {
+      this.setSingle(true)
+      return
+    }
+    if (this.config.mode === mode && !this.config.single) return
     this.config.mode = mode
+    this.config.single = false
     this.view++
     this.save()
     this.refresh()
+  }
+
+  /** 按一下"独立"：开着就关掉、回到原来那种画法；没开就打开 */
+  toggleSingle(): void {
+    this.setSingle(!this.config.single)
   }
 
   /**
@@ -242,7 +270,7 @@ export class TrendController {
     this.refresh()
   }
 
-  /** 勾上 / 勾掉一条曲线。再勾就超过 10 条时勾不上，返回 false */
+  /** 勾上 / 勾掉一条曲线。再勾就超过 30 条时勾不上，返回 false */
   toggleCurve(name: string): boolean {
     const hidden = this.config.hidden
     if (hidden.includes(name)) {
@@ -258,7 +286,7 @@ export class TrendController {
     return true
   }
 
-  /** 全选（最多 10 条：多了只勾上前 10 条） */
+  /** 全选（最多 30 条：多了只勾上前 30 条） */
   showAll(): void {
     const names = this.source.curves.map((curve) => curve.name)
     this.config.hidden = names.slice(MAX_CURVES)
@@ -291,15 +319,23 @@ export class TrendController {
     this.refresh()
   }
 
-  /** 一张图的纵轴设置；setting 是 null 就是恢复默认（自动量程） */
+  /** 一张图的纵轴设置；setting 是 null 就是恢复默认（自动量程）。"独立"里的图按曲线名单独存，不动分组里那张图的 */
   setY(cardId: string, setting: YSetting | null): void {
-    this.config.cards = this.config.cards.map((card) => {
-      if (card.id !== cardId) return card
-      const next: CardConfig = { ...card }
-      if (setting) next.y = setting
-      else delete next.y
-      return next
-    })
+    if (cardId.startsWith(SINGLE_PREFIX)) {
+      const singleY = { ...(this.config.singleY ?? {}) }
+      const name = cardId.slice(SINGLE_PREFIX.length)
+      if (setting) singleY[name] = setting
+      else delete singleY[name]
+      this.config.singleY = singleY
+    } else {
+      this.config.cards = this.config.cards.map((card) => {
+        if (card.id !== cardId) return card
+        const next: CardConfig = { ...card }
+        if (setting) next.y = setting
+        else delete next.y
+        return next
+      })
+    }
     this.view++
     this.save()
     this.refresh()
@@ -337,6 +373,20 @@ export class TrendController {
 
   /** 拖动排序：把一张图挪到另一张图（before）前面；before 是 null 就挪到最后。只是换个次序，纵轴不动 */
   moveCard(cardId: string, before: string | null): void {
+    if (cardId.startsWith(SINGLE_PREFIX)) {
+      // "独立"里换次序：只记下这几张图的先后，分组不动
+      const names = this.singleNames()
+      const from = names.indexOf(cardId.slice(SINGLE_PREFIX.length))
+      if (from < 0) return
+      const rest = names.filter((_, index) => index !== from)
+      const at = before === null ? rest.length : rest.indexOf(before.slice(SINGLE_PREFIX.length))
+      if (at < 0) return
+      rest.splice(at, 0, ...names.splice(from, 1))
+      this.config.singleOrder = rest
+      this.save()
+      this.refresh()
+      return
+    }
     const cards = this.config.cards
     const from = cards.findIndex((card) => card.id === cardId)
     if (from < 0) return
@@ -387,6 +437,14 @@ export class TrendController {
     this.refresh()
   }
 
+  private setSingle(on: boolean): void {
+    if (!!this.config.single === on) return
+    this.config.single = on
+    this.view++
+    this.save()
+    this.refresh()
+  }
+
   private resetView(): void {
     this.fixed = null
     this.hover = null
@@ -411,7 +469,7 @@ export class TrendController {
 
   /**
    * 现在的分组。自动布局时按参数和读数算（参数换了、或者第一轮读数到了才算一次），用户手动挪过曲线的保留，
-   * 后来新加的参数按自动分组补到最后。最后按"最多同时显示 10 条"截一次
+   * 后来新加的参数按自动分组补到最后。最后按"最多同时显示 30 条"截一次。"独立"开着时换成每条曲线一张
    */
   private layout(curves: TrendCurve[], source: TrendSource): CardConfig[] {
     const cards = this.arrange(curves, source)
@@ -421,7 +479,28 @@ export class TrendController {
       this.config.hidden = [...this.config.hidden, ...overflow]
       this.save()
     }
-    return cards
+    return this.config.single ? this.singles(cards) : cards
+  }
+
+  /** "独立"里显示着的曲线，按图的先后：记过先后的照记的（稳定排序，没记过的保持参数的次序、排在后面） */
+  private singleNames(): string[] {
+    const hidden = this.config.hidden
+    const order = this.config.singleOrder ?? []
+    const rank = (name: string) => (order.indexOf(name) < 0 ? order.length : order.indexOf(name))
+    const shown = this.source.curves.filter((curve) => !hidden.includes(curve.name))
+    return shown.sort((a, b) => rank(a.name) - rank(b.name)).map((curve) => curve.name)
+  }
+
+  /**
+   * "独立"的图：每条显示着的曲线一张，id 是 single:<曲线名>，不写进存下来的分组里。
+   * 纵轴先看这条曲线在"独立"里自己设的，没有就照它在分组里那张图的（分组里设过"从零开始"、固定量程，拆开看还是那个样子）
+   */
+  private singles(groups: CardConfig[]): CardConfig[] {
+    const singleY = this.config.singleY ?? {}
+    return this.singleNames().map((name) => {
+      const y = singleY[name] ?? groups.find((card) => card.curves.includes(name))?.y
+      return { id: SINGLE_PREFIX + name, curves: [name], ...(y ? { y } : {}) }
+    })
   }
 
   private arrange(curves: TrendCurve[], source: TrendSource): CardConfig[] {
@@ -454,7 +533,8 @@ export class TrendController {
 
   /** 一张图的纵轴：归一化都是 0～100；固定量程优先；总开关关着就冻在上一次的轴上；其余按数据定（带上一次的轴做滞回） */
   private axisFor(setting: YSetting, series: TrendSeriesModel[], previous: AxisRange | null): AxisRange | null {
-    if (this.config.mode === 'normalized') return series.some((item) => item.points.length) ? NORMALIZED : null
+    if (this.config.mode === 'normalized' && !this.config.single)
+      return series.some((item) => item.points.length) ? NORMALIZED : null
     if (setting.mode !== 'fixed') {
       if (!this.config.autoRange && previous) return previous
       return autoRange(valuesOf(series), previous, setting.mode === 'zero')
@@ -493,7 +573,7 @@ export class TrendController {
         }))
         const setting = card.y ?? DEFAULT_Y
         const key = cardKey(card.curves)
-        const stamp = `${this.view}|${this.config.mode}|${key}`
+        const stamp = `${this.view}|${this.config.mode}|${this.config.single ? 1 : 0}|${key}`
         const held = this.axes.get(key)
         const y = this.axisFor(setting, series, held?.stamp === stamp ? held.range : null)
         this.axes.set(key, { stamp, range: y })
@@ -517,7 +597,7 @@ export class TrendController {
         }
       })
     return {
-      mode: this.config.mode,
+      mode: this.config.single ? 'single' : this.config.mode,
       autoRange: this.config.autoRange,
       hidden,
       curves,
