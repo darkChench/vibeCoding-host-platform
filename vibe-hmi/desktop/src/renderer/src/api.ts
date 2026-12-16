@@ -1,4 +1,5 @@
 import { call } from './lib/hmi'
+import { runJob } from './lib/jobs'
 import type { SerialStats } from '../../shared/protocol'
 
 /**
@@ -55,6 +56,8 @@ export interface ParamDef {
   type: string
   access: string
   curve: string
+  /** 状态展示（是 / 否）：选"是"的参数在实时监控页的"状态监测"一栏按读数 0 / 1 画灯（2026-12-15 加的） */
+  status: string
   unit: string
   decimals: number
   /** 范围的最小值、最大值：能当成数字的存成数字，没填的是空串 */
@@ -357,6 +360,68 @@ export interface GwThresholds {
   log: GwLogItem[]
 }
 
+/** 寄存器管理系统的连接设置（后台给的：密码不出后台，这里只有打码后的） */
+export interface RegmgrConfig {
+  server_url: string
+  username: string
+  /** "••••" 加最后四位；没存过密码是空串 */
+  password_masked: string
+  has_password: boolean
+  /** 地址、用户名、密码都填过了 */
+  configured: boolean
+}
+
+/** 寄存器系统里的一个产品 */
+export interface RegmgrProduct {
+  id: number | string
+  name: string
+  model: string
+  /** 已停用的排在后面，界面上标出来 */
+  active: boolean
+  /** 启用的寄存器条数 */
+  total: number
+}
+
+/** 一条寄存器（寄存器系统里的字段） */
+export interface RegmgrRegister {
+  id: number | string
+  varName: string
+  /** 中文名 */
+  name: string
+  /** 十进制 */
+  address: number
+  type: string
+  len: number | null
+  access: 'ro' | 'rw'
+  /** "/" 表示没有单位 */
+  unitSymbol: string
+  note: string
+  active: boolean
+}
+
+/** 清单里的一行：寄存器、对应出来的参数（字符串、字节数组这类是 null）、不能导入的原因（能导入是 null） */
+export interface RegmgrItem {
+  register: RegmgrRegister
+  param: ParamDef | null
+  problem: string | null
+}
+
+/** 测试连接的结果（后台放到工作线程里做，结果走 job.done） */
+export interface RegmgrConnectionTest {
+  ok: boolean
+  /** 连接正常时那边的用户信息 */
+  user?: { username: string; realName?: string }
+  /** 连不上时的原因 */
+  error?: string
+}
+
+export interface RegmgrImportResult {
+  /** 导入成功的参数名 */
+  added: string[]
+  /** 没导入的：名字和原因 */
+  skipped: { name: string; reason: string }[]
+}
+
 /** 后台轮询（实时监控的数据来源）的状态 */
 export interface PollState {
   running: boolean
@@ -391,7 +456,10 @@ export const api = {
       (await call<{ device: DeviceSummary }>('device.update', { device_id: deviceId, ...fields })).device,
     /** 删除设备，连同它的参数定义。返回删掉的台数 */
     delete: async (ids: string[]) =>
-      (await call<{ deleted: number; device_id: string }>('device.delete', { ids })).deleted
+      (await call<{ deleted: number; device_id: string }>('device.delete', { ids })).deleted,
+    /** 把一台设备上移或下移一位（次序是各页设备下拉框、总览列表共用的那一份）；已经在头上了返回 false */
+    move: async (params: { device_id: string; direction: 'up' | 'down' }) =>
+      (await call<{ moved: boolean }>('device.move', params)).moved
   },
   param: {
     /** 某设备的参数；category 给 "采样参数" / "配置参数" 就只返回那一类 */
@@ -488,6 +556,25 @@ export const api = {
     send: (text: string) => call<{ job_id: number }>('assistant.send', { text }),
     /** 清空对话历史 */
     clear: async () => (await call<{ messages: AssistantMessage[] }>('assistant.clear')).messages
+  },
+  regmgr: {
+    /** 连接设置（密码是打码的） */
+    configGet: () => call<RegmgrConfig>('regmgr.config_get'),
+    /** 保存连接设置。密码留空就是不改（界面从来拿不到完整的密码） */
+    configSave: (fields: { server_url: string; username: string; password: string }) =>
+      call<RegmgrConfig>('regmgr.config_save', fields),
+    /** 测试连接（登录一次，再问那边"我是谁"）。要联网，后台放到工作线程里做，结果走 job.done（tag 是 regmgr.test）。
+     * 不给参数就用保存过的设置 */
+    test: (fields?: { server_url?: string; username?: string; password?: string }) =>
+      runJob<RegmgrConnectionTest>('regmgr.test', fields),
+    /** 所有产品，已停用的排在后面。要联网，同上（tag 是 regmgr.products） */
+    products: async () => (await runJob<{ products: RegmgrProduct[] }>('regmgr.products', undefined)).products,
+    /** 某个产品名下启用的寄存器，每条带着对应出来的参数和能不能导入（tag 是 regmgr.registers） */
+    registers: async (params: { device_id: string; product_id: string }) =>
+      (await runJob<{ items: RegmgrItem[] }>('regmgr.registers', params)).items,
+    /** 把勾选的寄存器导入成这台设备的参数。加不了的跳过并说清原因；导入之后两边不再联动（tag 是 regmgr.import） */
+    import: (params: { device_id: string; product_id: string; register_ids: (string | number)[] }) =>
+      runJob<RegmgrImportResult>('regmgr.import', params)
   },
   poll: {
     /** 开始轮询（已经在轮询的话只换设备和间隔，下一轮生效）。串口没连上、没有采样参数时抛错 */

@@ -1,7 +1,8 @@
 /**
  * 趋势区（实时监控的短周期趋势）的内容：工具行 + 图卡。
- * 分组（默认）：图卡两张一行（窄了是一列），放不下时这一块纵向滚动；叠加 / 归一化：一张宽图；
+ * 分组（默认）：图卡两张一行（窄了是一列）；叠加 / 归一化：一张宽图；
  * 独立：每条曲线自己一张图，排法同分组（2026-12-14 用户提的，不用再一条一条"移到分组"）。
+ * 图卡固定 200 高、全部排出来，这一块按内容撑开、自己不滚动：整页上下滚动（2026-12-15 用户定的，滚动区在页面里）。
  * 所有图共用同一个时间窗口：悬浮时每张图上一条准线、整个趋势区只有一个提示框；缩放、平移都通过 TrendController 同步。
  * 工具行里的开始 / 暂停、清除、换时间范围是页面的事，这里只把按钮排好。
  */
@@ -36,9 +37,9 @@ export interface TrendAreaProps {
 /** 图卡之间隔 12；一列最窄 380（再窄就排成一列） */
 const GAP = 12
 const MIN_COLUMN = 380
-/** 图卡最矮 200（设计稿）；图区只放得下一两行时跟着变高，最高 320 */
-const MIN_CARD = 200
-const MAX_CARD = 320
+/** 图卡 200 高、叠加 / 归一化的宽图和没有点时的空图区 248 高（设计稿）；图卡全部排出来，这一块按内容撑开 */
+const CARD_HEIGHT = 200
+const WIDE_HEIGHT = 248
 /** 提示框 250 宽（设计稿） */
 const TOOLTIP_WIDTH = 250
 /** 提示框的时间一行连上下各 10 的边（和 styles.css 里的一致）：算它摆得下摆不下用 */
@@ -57,14 +58,14 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
   const snap = useTrend(controller)
   /** "独立"开着：每条曲线自己一张图 */
   const single = snap.mode === 'single'
-  /** 图卡的滚动区外面那一层（看得见的那一块）：量它的大小，提示框也挂在它上面 */
+  /** 图区外面那一层：量它的大小，提示框也挂在它上面（它跟着整页滚动） */
   const viewport = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [dragging, setDragging] = useState<string | null>(null)
   /** "曲线"下拉开着没有（开着时按钮是主色浅底，设计稿） */
   const [curvesOpen, setCurvesOpen] = useState(false)
-  /** 提示框的落点：鼠标停的那个点，相对看得见这一块的左上角 */
-  const [anchor, setAnchor] = useState<{ left: number; top: number } | null>(null)
+  /** 提示框的落点：鼠标停的那个点，相对图区左上角；limit 是从图区顶上到滚动区下沿的距离（看得见的范围） */
+  const [anchor, setAnchor] = useState<{ left: number; top: number; limit: number } | null>(null)
   const order = useRef<string[]>([])
   order.current = snap.cards.map((card) => card.id)
 
@@ -86,12 +87,7 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
   // 叠加 / 归一化是一张宽图；分组、独立是两张一行的图卡
   const wide = snap.mode === 'stack' || snap.mode === 'normalized'
   const columns = Math.max(1, Math.floor((size.width + GAP) / (MIN_COLUMN + GAP)))
-  const rows = Math.max(1, Math.ceil(snap.cards.length / columns))
-  const cardHeight = wide
-    ? Math.max(MIN_CARD, size.height)
-    : rows <= 2
-      ? Math.min(MAX_CARD, Math.max(MIN_CARD, Math.floor((size.height - GAP * (rows - 1)) / rows)))
-      : MIN_CARD
+  const cardHeight = wide ? WIDE_HEIGHT : CARD_HEIGHT
 
   function onHover(time: number | null, at: HoverAt | null): void {
     controller.setHover(time)
@@ -100,7 +96,10 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
       return
     }
     const rect = viewport.current.getBoundingClientRect()
-    setAnchor({ left: at.clientX - rect.left, top: at.clientY - rect.top })
+    // 图区比滚动区高时（整页滚动），看得见的只到滚动区的下沿
+    const scroller = viewport.current.closest<HTMLElement>('.monitor-scroll')
+    const visible = scroller ? scroller.getBoundingClientRect().bottom - rect.top : size.height
+    setAnchor({ left: at.clientX - rect.left, top: at.clientY - rect.top, limit: Math.min(size.height, visible) })
   }
 
   /** 拖动排序：按住图卡的把手，拖到另一张图上就换过去。往右拖落到它的后面，往左拖落到它的前面 */
@@ -192,14 +191,14 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
             }
           })
         )
-  // 提示框跟着鼠标：右边放不下就放左边；下面放不下就往上挪，贴着看得见这一块的下沿（它挂在滚动区外面，图卡滚动不影响它）
+  // 提示框跟着鼠标：右边放不下就放左边；下面放不下就往上挪，不超出看得见的范围（滚动区的下沿）
   let tooltipLeft = anchor ? anchor.left + 12 : 0
   if (anchor && tooltipLeft + TOOLTIP_WIDTH > size.width) tooltipLeft = Math.max(0, anchor.left - 12 - TOOLTIP_WIDTH)
   const tooltipHeight = TOOLTIP_HEAD + TOOLTIP_ROW * tooltipRows.length
-  const tooltipTop = anchor ? Math.max(0, Math.min(anchor.top + 12, size.height - tooltipHeight)) : 0
+  const tooltipTop = anchor ? Math.max(0, Math.min(anchor.top + 12, anchor.limit - tooltipHeight)) : 0
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="trend-area">
+    <div className="flex flex-col gap-3" data-testid="trend-area">
       <div className="flex shrink-0 items-center gap-2" data-testid="trend-toolbar">
         {/* "独立"是开关：开着时主色浅底，后面三种画法变淡、不选中哪一片（取值 'single' 对不上任何一项，组件库不会自己改选）；再按一次回到原来那种画法 */}
         <Button
@@ -263,81 +262,80 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
           清除
         </Button>
       </div>
-      <div ref={viewport} className="relative min-h-0 flex-1 overflow-hidden">
-        <div className="absolute inset-0 overflow-y-auto" data-testid="trend-scroller">
-          <div className="relative" style={{ minHeight: '100%' }}>
-            {/* 一个点都还没有时图区只有一句提示，不出坐标轴和时刻（设计稿的"未采样"） */}
-            {snap.cards.length === 0 ? (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-fg-secondary">
-                {snap.curves.length === 0
-                  ? '没有要画曲线的采样参数：到参数配置里把参数的「曲线展示」改成「是」'
-                  : '曲线都取消显示了：在「曲线」里重新勾上'}
-              </div>
-            ) : !snap.cards.some((card) => card.hasPoints) ? (
-              <div className="absolute inset-0 flex items-center justify-center text-sm text-fg-secondary">
-                点了「开始采样」后，这里画出最近一段时间的曲线
-              </div>
-            ) : wide ? (
-              <div
-                className="trend-pane"
-                style={{ height: cardHeight }}
-                data-card="wide"
-                data-curves={snap.cards.flatMap((card) => card.curves.map((curve) => curve.name)).join(',')}
-                data-window-start={snap.window[0]}
-                data-window-end={snap.window[1]}
-              >
-                <div className="trend-pane-head">
-                  <PaneTitle card={{ curves: snap.cards.flatMap((card) => card.curves), unit: '' }} lead />
-                  <span className="min-w-2 flex-1" />
-                  <span className="text-xs text-fg-secondary" data-testid="trend-range">
-                    {snap.mode === 'stack' ? '每个分组一根纵轴' : '各按自己的最小 ～ 最大'}
-                  </span>
-                  <span className="inline-flex" data-testid="trend-more">
-                    <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'trend-popup' }} menu={curveMenu}>
-                      <IconButton label="曲线显隐" className="icon-btn-sm icon-btn-plain">
-                        <Ellipsis size={16} />
-                      </IconButton>
-                    </Dropdown>
-                  </span>
-                </div>
-                <WideCard controller={controller} snap={snap} height={cardHeight} onHover={onHover} />
-              </div>
-            ) : (
-              <div className="trend-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-                {snap.cards.map((card) => (
-                  <TrendPane
-                    key={card.id}
-                    controller={controller}
-                    card={card}
-                    window={snap.window}
-                    hover={snap.hover}
-                    height={cardHeight}
-                    others={snap.cards.filter((other) => other.id !== card.id)}
-                    single={single}
-                    dragging={dragging === card.id}
-                    onDragStart={onDragStart}
-                    onHover={onHover}
-                  />
-                ))}
-              </div>
-            )}
+      <div ref={viewport} className="relative" data-testid="trend-viewport">
+        {/* 一个点都还没有时图区只有一句提示，不出坐标轴和时刻（设计稿的"未采样"） */}
+        {snap.cards.length === 0 ? (
+          <div className="flex items-center justify-center text-sm text-fg-secondary" style={{ height: WIDE_HEIGHT }}>
+            {snap.curves.length === 0
+              ? '没有要画曲线的采样参数：到参数配置里把参数的「曲线展示」改成「是」'
+              : '曲线都取消显示了：在「曲线」里重新勾上'}
           </div>
-        </div>
+        ) : !snap.cards.some((card) => card.hasPoints) ? (
+          <div className="flex items-center justify-center text-sm text-fg-secondary" style={{ height: WIDE_HEIGHT }}>
+            点了「开始采样」后，这里画出最近一段时间的曲线
+          </div>
+        ) : wide ? (
+          <div
+            className="trend-pane"
+            style={{ height: cardHeight }}
+            data-card="wide"
+            data-curves={snap.cards.flatMap((card) => card.curves.map((curve) => curve.name)).join(',')}
+            data-window-start={snap.window[0]}
+            data-window-end={snap.window[1]}
+          >
+            <div className="trend-pane-head">
+              <PaneTitle card={{ curves: snap.cards.flatMap((card) => card.curves), unit: '' }} lead />
+              <span className="min-w-2 flex-1" />
+              <span className="text-xs text-fg-secondary" data-testid="trend-range">
+                {snap.mode === 'stack' ? '每个分组一根纵轴' : '各按自己的最小 ～ 最大'}
+              </span>
+              <span className="inline-flex" data-testid="trend-more">
+                <Dropdown trigger={['click']} placement="bottomRight" classNames={{ root: 'trend-popup' }} menu={curveMenu}>
+                  <IconButton label="曲线显隐" className="icon-btn-sm icon-btn-plain">
+                    <Ellipsis size={16} />
+                  </IconButton>
+                </Dropdown>
+              </span>
+            </div>
+            <WideCard controller={controller} snap={snap} height={cardHeight} onHover={onHover} />
+          </div>
+        ) : (
+          <div className="trend-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+            {snap.cards.map((card) => (
+              <TrendPane
+                key={card.id}
+                controller={controller}
+                card={card}
+                window={snap.window}
+                hover={snap.hover}
+                height={cardHeight}
+                others={snap.cards.filter((other) => other.id !== card.id)}
+                single={single}
+                dragging={dragging === card.id}
+                onDragStart={onDragStart}
+                onHover={onHover}
+              />
+            ))}
+          </div>
+        )}
         {snap.hover !== null && anchor !== null && snap.cards.some((card) => card.hasPoints) && (
           <div
             className="trend-tooltip"
-            style={{ left: tooltipLeft, top: tooltipTop, width: TOOLTIP_WIDTH, maxHeight: Math.max(0, size.height - 8) }}
+            style={{ left: tooltipLeft, top: tooltipTop, width: TOOLTIP_WIDTH, maxHeight: Math.max(0, anchor.limit - 8) }}
             data-testid="trend-tooltip"
           >
             <div className="trend-tooltip-time">{dayjs(snap.hover).format('HH:mm:ss')}</div>
-            {tooltipRows.map((row) => (
-              <div key={row.name} className="trend-tooltip-row">
-                <span className="trend-dot" style={{ background: row.color }} />
-                <span className="min-w-0 flex-1 truncate">{row.display}</span>
-                <span className="tabular-nums font-bold">{row.text}</span>
-                <span className="trend-tooltip-unit">{row.unit}</span>
-              </div>
-            ))}
+            {/* 曲线那些行自己排一列、行和行之间不留空（每行 22，和设计稿一样）；外层的 4 只隔开时刻和第一行 */}
+            <div className="flex flex-col">
+              {tooltipRows.map((row) => (
+                <div key={row.name} className="trend-tooltip-row">
+                  <span className="trend-dot" style={{ background: row.color }} />
+                  <span className="min-w-0 flex-1 truncate">{row.display}</span>
+                  <span className="tabular-nums font-bold">{row.text}</span>
+                  <span className="trend-tooltip-unit">{row.unit}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

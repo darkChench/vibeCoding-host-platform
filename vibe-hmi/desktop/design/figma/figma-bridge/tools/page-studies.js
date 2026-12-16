@@ -161,7 +161,7 @@ const tooltipSample = L.Tooltip({
 });
 
 const content = {
-  name: '内容', w: 1280, h: 1348, layout: 'vertical', fill: C.bg, padding: 24, gap: 16,
+  name: '内容', w: 1280, h: 1492, layout: 'vertical', fill: C.bg, padding: 24, gap: 16,
   children: [
     Row([T('组件', { style: 'title' }), T('上位机 · 浅色 / 深色', { style: 'caption', color: C.sub })], { name: '页头', w: 'fill', gap: 12, crossAlign: 'end' }),
     Row([
@@ -204,13 +204,20 @@ const content = {
         Col([T('将删除该设备 全部历史 内的数据：'), T('采样 584 条、报警 2 条（含未确认 2 条）', { color: C.sub })], { name: '统计框', w: 'fill', padding: 12, gap: 4, fill: C.alt, radius: 'radius/sm' }),
       ] }),
     ], { name: '下排', w: 'fill', gap: 16, crossAlign: 'start' }),
+    Card({ title: '状态格', subtitle: '实时监控页的"状态监测"一栏:读数是 1 绿灯、是 0 红灯、不是 0 / 1 黄灯;没读到是红的叉圈,没采样是灰的虚线圈', w: 'fill', children: [
+      Row([
+        L.StatusTile({ label: '预热成功', state: 'on', value: '1', at: '14:32:05', w: 228 }), L.StatusTile({ label: '传感器就绪', state: 'off', value: '0', at: '14:32:05', w: 228 }),
+        L.StatusTile({ label: '加热器工作', state: 'odd', value: '2', at: '14:32:05', w: 228 }), L.StatusTile({ label: '风机运转', state: 'fail', error: '读取失败：超时', w: 228 }),
+        L.StatusTile({ label: '恒温正常', state: 'idle', w: 228 }),
+      ], { name: '五种状态', w: 'fill', gap: 8, align: 'center' }),
+    ] }),
   ],
 };
-const components = { name: 'S00_组件', note: '按钮:一页只放一个 primary;工具行用 sm 小号。顶栏的图标按钮都是无边框的 36 见方(收起 / 展开菜单是主色图标,停上去浅灰底);通信格式是只读的值标签,连接状态是带圆点的标签,都和控件一样高。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。', w: 1280, h: 1348, layout: 'none', fill: C.bg, children: [Object.assign({}, content, { x: 0, y: 0 })] };
+const components = { name: 'S00_组件', note: '按钮:一页只放一个 primary;工具行用 sm 小号。顶栏的图标按钮都是无边框的 36 见方(收起 / 展开菜单是主色图标,停上去浅灰底);通信格式是只读的值标签,连接状态是带圆点的标签,都和控件一样高。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。状态格(2026-12-15):实时监控页"状态监测"一栏的小格,228 × 72——灯 40 在左(外面一圈同色的光晕),右边是显示名和"读数 + 时刻 / 状态"一行;一行四个,和点位卡的四列对齐。', w: 1280, h: 1492, layout: 'none', fill: C.bg, children: [Object.assign({}, content, { x: 0, y: 0 })] };
 const dialogSample = Object.assign({}, components, {
   name: 'S00_组件.对话框', note: '对话框:遮罩 40%,宽 520(报文类 640;参数关联的挑选框 920,里面放一张可勾选的表),在整扇窗口(含侧栏、顶栏)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右,按钮行左边可以有一句小字。',
   children: [Object.assign({}, content, { x: 0, y: 0 })].concat(Dialog({
-    title: '删除 2 个设备？', icon: 'alert', tone: 'danger', areaH: 1348,
+    title: '删除 2 个设备？', icon: 'alert', tone: 'danger', areaH: 1492,
     body: [
       T('将删除「变送器1」、「变送器2」，它们的全部参数会一并删除。'),
       T('历史采样与报警数据会保留在库里，但删除后不再可见。', { color: C.sub }),

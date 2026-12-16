@@ -1,5 +1,5 @@
 """
-后台轮询：按固定间隔读取设备的采样参数，并把结果交给回调。
+后台轮询：按固定间隔读取设备的采样参数（和"状态展示"是"是"的参数），并把结果交给回调。
 
 原来这部分在监控页里：PollWorker（Qt 线程）发 tick 信号，页面在主线程里更新曲线并写历史库。
 改成 Python 后台之后放在这里：轮询线程只负责读，写历史库也在这里做（同一线程，顺序确定），
@@ -124,7 +124,9 @@ class Poller:
                 reason = "串口已断开" if not serial_manager.is_connected else f"读取时出错：{e}"
                 self._on_stopped(reason)
                 return
-            self._record(device_id, values)
+            # 只把采样参数写进历史库："状态展示"的参数（多半是配置参数）跟着一起读，但不进历史（2026-12-15）
+            sample_names = {p["name"] for p in params if p.get("category") == "采样参数"} or None
+            self._record(device_id, values, sample_names)
             # at 是这一轮读完的时刻：界面上的曲线按它画点、写"最近更新时间"（事件送到界面还会再晚几十毫秒）
             self._on_tick({"device_id": device_id, "at": int(time.time() * 1000),
                            "values": self._for_ui(values)})
@@ -154,11 +156,11 @@ class Poller:
                 for name, info in values.items()}
 
     @staticmethod
-    def _record(device_id: str, values: dict):
-        """把这一轮读成功的数据写入历史库（无效值不写）"""
+    def _record(device_id: str, values: dict, keep: set | None = None):
+        """把这一轮读成功的数据写入历史库（无效值不写）。keep 给了就只写名字在里面的参数（采样参数）"""
         if not device_id:
             return
         sample = {name: info["value"] for name, info in values.items()
-                  if info.get("ok") and info.get("value") is not None}
+                  if (keep is None or name in keep) and info.get("ok") and info.get("value") is not None}
         if sample:
             insert_batch(device_id, sample)

@@ -6,7 +6,7 @@
  "frames": [
   {
    "name": "06_参数配置",
-   "note": "上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了\"关联参数\"(从别的设备把已有的参数关联过来，见后面四帧);关联着的参数名字后面带\"关联 N 台\"(N 是别的设备的台数)，前三条就是和变送器2 关联着的。分类筛选的标签并进了下拉框。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。",
+   "note": "上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了\"关联参数\"(从别的设备把已有的参数关联过来，见后面四帧);表里不带\"关联 N 台\"的标签(2026-12-15 用户去掉的;要看一条参数关联着哪几台,勾上点\"编辑勾选\")。表单第三行多了\"状态展示\"(2026-12-15 新加,默认\"否\"):选\"是\"的参数在实时监控页的\"状态监测\"一栏里按读数 0 / 1 画成红灯 / 绿灯;\"说明\"挪到第四行、独占一行。分类筛选的标签并进了下拉框。这一帧画的是实时监控开着采样时切过来的样子:导航栏\"实时监控\"是绿色的\"采集中\"——2026-12-15 起离开实时监控采样不再停。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。",
    "w": 1280,
    "h": 800,
    "layout": "none",
@@ -257,7 +257,7 @@
             },
             {
              "layout": "horizontal",
-             "name": "标签/8 点",
+             "name": "标签/采集中",
              "h": 22,
              "padding": [
               0,
@@ -265,14 +265,15 @@
              ],
              "gap": 4,
              "crossAlign": "center",
-             "fill": "color/surface/alt",
+             "fill": "color/success/soft",
              "radius": "radius/sm",
              "children": [
               {
                "type": "text",
-               "text": "8 点",
+               "text": "采集中",
                "style": "caption",
-               "color": "color/text/secondary"
+               "weight": "bold",
+               "color": "color/success"
               }
              ]
             }
@@ -1632,40 +1633,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/pressure",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "pressure",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "pressure",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -1924,40 +1898,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/temperature",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "temperature",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "temperature",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -2216,40 +2163,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/P20",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "P20",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "P20",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -4399,6 +4319,65 @@
                "children": [
                 {
                  "layout": "vertical",
+                 "name": "字段/状态展示",
+                 "w": "fill",
+                 "gap": 2,
+                 "children": [
+                  {
+                   "type": "text",
+                   "text": "状态展示",
+                   "style": "caption",
+                   "color": "color/text/secondary"
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "下拉/否",
+                   "w": "fill",
+                   "h": 36,
+                   "padding": [
+                    0,
+                    12
+                   ],
+                   "gap": 8,
+                   "crossAlign": "center",
+                   "fill": "color/surface",
+                   "stroke": "color/border",
+                   "radius": "radius/sm",
+                   "children": [
+                    {
+                     "type": "text",
+                     "text": "否",
+                     "style": "body",
+                     "color": "color/text/primary",
+                     "grow": 1
+                    },
+                    {
+                     "type": "icon",
+                     "name": "图标/chevronDown",
+                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                     "size": 16,
+                     "color": "color/text/secondary"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "一行字段",
+             "w": "fill",
+             "gap": 16,
+             "children": [
+              {
+               "layout": "vertical",
+               "w": "fill",
+               "children": [
+                {
+                 "layout": "vertical",
                  "name": "字段/说明",
                  "w": "fill",
                  "gap": 2,
@@ -6493,6 +6472,65 @@
                "children": [
                 {
                  "layout": "vertical",
+                 "name": "字段/状态展示",
+                 "w": "fill",
+                 "gap": 2,
+                 "children": [
+                  {
+                   "type": "text",
+                   "text": "状态展示",
+                   "style": "caption",
+                   "color": "color/text/secondary"
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "下拉/否",
+                   "w": "fill",
+                   "h": 36,
+                   "padding": [
+                    0,
+                    12
+                   ],
+                   "gap": 8,
+                   "crossAlign": "center",
+                   "fill": "color/surface",
+                   "stroke": "color/border",
+                   "radius": "radius/sm",
+                   "children": [
+                    {
+                     "type": "text",
+                     "text": "否",
+                     "style": "body",
+                     "color": "color/text/primary",
+                     "grow": 1
+                    },
+                    {
+                     "type": "icon",
+                     "name": "图标/chevronDown",
+                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                     "size": 16,
+                     "color": "color/text/secondary"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "一行字段",
+             "w": "fill",
+             "gap": 16,
+             "children": [
+              {
+               "layout": "vertical",
+               "w": "fill",
+               "children": [
+                {
+                 "layout": "vertical",
                  "name": "字段/说明",
                  "w": "fill",
                  "gap": 2,
@@ -8581,6 +8619,65 @@
                 }
                ]
               },
+              {
+               "layout": "vertical",
+               "w": "fill",
+               "children": [
+                {
+                 "layout": "vertical",
+                 "name": "字段/状态展示",
+                 "w": "fill",
+                 "gap": 2,
+                 "children": [
+                  {
+                   "type": "text",
+                   "text": "状态展示",
+                   "style": "caption",
+                   "color": "color/text/secondary"
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "下拉/否",
+                   "w": "fill",
+                   "h": 36,
+                   "padding": [
+                    0,
+                    12
+                   ],
+                   "gap": 8,
+                   "crossAlign": "center",
+                   "fill": "color/surface",
+                   "stroke": "color/border",
+                   "radius": "radius/sm",
+                   "children": [
+                    {
+                     "type": "text",
+                     "text": "否",
+                     "style": "body",
+                     "color": "color/text/primary",
+                     "grow": 1
+                    },
+                    {
+                     "type": "icon",
+                     "name": "图标/chevronDown",
+                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                     "size": 16,
+                     "color": "color/text/secondary"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "一行字段",
+             "w": "fill",
+             "gap": 16,
+             "children": [
               {
                "layout": "vertical",
                "w": "fill",
@@ -14423,40 +14520,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/pressure",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "pressure",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "pressure",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -14715,40 +14785,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/temperature",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "temperature",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "temperature",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -15007,40 +15050,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/P20",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "P20",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "P20",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -16691,6 +16707,65 @@
                 }
                ]
               },
+              {
+               "layout": "vertical",
+               "w": "fill",
+               "children": [
+                {
+                 "layout": "vertical",
+                 "name": "字段/状态展示",
+                 "w": "fill",
+                 "gap": 2,
+                 "children": [
+                  {
+                   "type": "text",
+                   "text": "状态展示",
+                   "style": "caption",
+                   "color": "color/text/secondary"
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "下拉/否",
+                   "w": "fill",
+                   "h": 36,
+                   "padding": [
+                    0,
+                    12
+                   ],
+                   "gap": 8,
+                   "crossAlign": "center",
+                   "fill": "color/surface",
+                   "stroke": "color/border",
+                   "radius": "radius/sm",
+                   "children": [
+                    {
+                     "type": "text",
+                     "text": "否",
+                     "style": "body",
+                     "color": "color/text/primary",
+                     "grow": 1
+                    },
+                    {
+                     "type": "icon",
+                     "name": "图标/chevronDown",
+                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                     "size": 16,
+                     "color": "color/text/secondary"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "一行字段",
+             "w": "fill",
+             "gap": 16,
+             "children": [
               {
                "layout": "vertical",
                "w": "fill",
@@ -20252,7 +20327,7 @@
   },
   {
    "name": "06_参数配置.关联之后",
-   "note": "关联之后:变送器2 的表里，关联来的三条名字后面带\"关联 1 台\"。勾一条点\"编辑勾选\":表单标题旁写明保存后哪几台一起改，右下角的\"解除关联\"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。",
+   "note": "关联之后:变送器2 的表里，前三条是从变送器1 关联来的(表里不带标签;\"关联 1 台\"只在编辑关联着的参数时出现在表单标题旁,2026-12-15 起表里不标了)。勾一条点\"编辑勾选\":表单标题旁写明保存后哪几台一起改，右下角的\"解除关联\"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。",
    "w": 1280,
    "h": 800,
    "layout": "none",
@@ -21878,40 +21953,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/pressure",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "pressure",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "pressure",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -22170,40 +22218,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/temperature",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "temperature",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "temperature",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -22462,40 +22483,13 @@
                  "grow": 0,
                  "children": [
                   {
-                   "layout": "horizontal",
-                   "name": "参数名/P20",
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "P20",
-                     "style": "caption",
-                     "mono": true
-                    },
-                    {
-                     "layout": "horizontal",
-                     "name": "标签/关联 1 台",
-                     "h": 22,
-                     "padding": [
-                      0,
-                      8
-                     ],
-                     "gap": 4,
-                     "crossAlign": "center",
-                     "fill": "color/primary/soft",
-                     "radius": "radius/sm",
-                     "children": [
-                      {
-                       "type": "text",
-                       "text": "关联 1 台",
-                       "style": "caption",
-                       "weight": "bold",
-                       "color": "color/primary"
-                      }
-                     ]
-                    }
-                   ]
+                   "type": "text",
+                   "text": "P20",
+                   "style": "caption",
+                   "color": "color/text/primary",
+                   "align": "left",
+                   "mono": true,
+                   "grow": 0
                   }
                  ]
                 },
@@ -24146,6 +24140,65 @@
                 }
                ]
               },
+              {
+               "layout": "vertical",
+               "w": "fill",
+               "children": [
+                {
+                 "layout": "vertical",
+                 "name": "字段/状态展示",
+                 "w": "fill",
+                 "gap": 2,
+                 "children": [
+                  {
+                   "type": "text",
+                   "text": "状态展示",
+                   "style": "caption",
+                   "color": "color/text/secondary"
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "下拉/否",
+                   "w": "fill",
+                   "h": 36,
+                   "padding": [
+                    0,
+                    12
+                   ],
+                   "gap": 8,
+                   "crossAlign": "center",
+                   "fill": "color/surface",
+                   "stroke": "color/border",
+                   "radius": "radius/sm",
+                   "children": [
+                    {
+                     "type": "text",
+                     "text": "否",
+                     "style": "body",
+                     "color": "color/text/primary",
+                     "grow": 1
+                    },
+                    {
+                     "type": "icon",
+                     "name": "图标/chevronDown",
+                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                     "size": 16,
+                     "color": "color/text/secondary"
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            },
+            {
+             "layout": "horizontal",
+             "name": "一行字段",
+             "w": "fill",
+             "gap": 16,
+             "children": [
               {
                "layout": "vertical",
                "w": "fill",

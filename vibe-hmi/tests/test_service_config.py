@@ -125,6 +125,34 @@ class TestDevices:
         assert "dev-001" not in api.store.params
         assert "dev-001" not in config.read("params.json")
 
+    def test_move_up_and_down(self, config):
+        for number, name in enumerate(("甲", "乙", "丙"), start=2):
+            _call(config, "device.add", name=name, slave_id=number)
+        ids = lambda: [d["id"] for d in _call(config, "device.list")["devices"]]
+        # 默认的一台在前，新加的三台排在后面
+        assert ids() == ["dev-001", "dev-002", "dev-003", "dev-004"]
+
+        assert _call(config, "device.move", device_id="dev-003", direction="up") == {"moved": True}
+        assert ids() == ["dev-001", "dev-003", "dev-002", "dev-004"]
+        # 已经在最上面 / 最下面：不算移动，次序不变
+        assert _call(config, "device.move", device_id="dev-001", direction="up") == {"moved": False}
+        assert _call(config, "device.move", device_id="dev-004", direction="down") == {"moved": False}
+        assert ids() == ["dev-001", "dev-003", "dev-002", "dev-004"]
+        assert _call(config, "device.move", device_id="dev-003", direction="down") == {"moved": True}
+        assert ids() == ["dev-001", "dev-002", "dev-003", "dev-004"]
+        # 次序存盘了；当前设备不跟着变
+        api.store.current_device_id = "dev-002"
+        assert _call(config, "device.move", device_id="dev-002", direction="up") == {"moved": True}
+        assert api.store.current_device_id == "dev-002"
+        assert [d["id"] for d in config.reopen().devices] == ["dev-002", "dev-001", "dev-003", "dev-004"]
+
+    def test_move_errors(self, config):
+        assert _error(config, "device.move", device_id="nope", direction="up").code == rpc.INTERNAL_ERROR
+        assert "设备不存在" in str(_error(config, "device.move", device_id="nope", direction="up"))
+        assert "设备不存在" in str(_error(config, "device.move", direction="up"))
+        assert _error(config, "device.move", device_id="dev-001", direction="left").code == rpc.INVALID_PARAMS
+        assert [d["id"] for d in config.reopen().devices] == ["dev-001"]
+
     def test_validation(self, config):
         assert "设备名称不能为空" in str(_error(config, "device.add", name="  ", slave_id=1))
         assert "从站地址" in str(_error(config, "device.add", name="a", slave_id=0))
@@ -143,7 +171,7 @@ class TestParams:
 
         assert result["ok"] is True
         assert result["param"] == {"name": "humidity", "display": "湿度", "address": "0x0020",
-                                   "category": "采样参数", "type": "float32", "access": "只读", "curve": "否",
+                                   "category": "采样参数", "type": "float32", "access": "只读", "curve": "否", "status": "否",  # 状态展示没给按"否"存（2026-12-15 加的字段）
                                    "unit": "%RH", "decimals": 1, "min": "", "max": 100, "desc": "相对湿度"}
         assert config.reopen().params["dev-001"][-1]["name"] == "humidity"
 

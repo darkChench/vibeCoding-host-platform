@@ -30,7 +30,7 @@ npm run pack            # 打包：dist-electron/ 下出安装包和便携 zip�
 ```
 
 安装版的数据在 `%APPDATA%\vibe-hmi\data`，便携版的数据在解压出来的文件夹里。
-**打出来的包里带着 `config/*.json`（含 API Key）**，不要外传，`dist-electron/` 不要入库。
+**打出来的包里带着 `config/*.json`（含 API Key 和寄存器管理系统的密码）**，不要外传，`dist-electron/` 不要入库。
 说明见 [vibe-hmi/desktop/README.md](vibe-hmi/desktop/README.md)。
 
 ## 打包发布（生成无依赖 exe）
@@ -90,7 +90,7 @@ vibe-hmi/
 ├── main.py                 # 入口（PySide6 界面）
 ├── build.bat               # 一键打包脚本（PyInstaller）
 ├── vibe-hmi.spec           # PyInstaller 打包配置
-├── config/                 # 运行时配置（params/devices/policy/model_config/send_history）
+├── config/                 # 运行时配置（params/devices/policy/model_config/register_system/send_history）
 ├── save/                   # SQLite 历史数据库；diagnostics/ 是 Electron 版导出的诊断包
 ├── src/
 │   ├── paths.py            # 路径解析（开发/打包双模式感知）

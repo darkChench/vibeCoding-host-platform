@@ -11,7 +11,7 @@
 | 语言 | **Python 3.11** | pymodbus/pyserial 行业标配；开发效率高；现场调试易改 |
 | 串口 | **pyserial 3.5** | 纯 Python，零编译，跨平台，行业事实标准 |
 | Modbus | **自研协议层**（纯 Python） | CRC16/帧编解码/float32/批量读取，30 个 pytest 验证 |
-| 数据处理 | **requests** | LLM API 调用（OpenAI/Anthropic 兼容） |
+| 数据处理 | **requests** | LLM API 调用（OpenAI/Anthropic 兼容）、访问寄存器管理系统（2026-12-16） |
 | 历史数据 | **SQLite（sqlite3 内置）** | Python 3 自带，无需安装，单文件持久化 |
 | 图表 | **QtCharts** | Qt 原生集成，实时曲线渲染 |
 | 打包 | **PyInstaller**（onedir） | 免安装目录，目标机无需 Python |
@@ -55,7 +55,7 @@ PySide6 应用
 | :--- | :--- | :--- |
 | PySide6 | 6.11 | Qt GUI 框架（含 QtCharts/QtSvg） |
 | pyserial | 3.5 | 串口访问 |
-| requests | 2.34+ | LLM API 调用 |
+| requests | 2.34+ | LLM API 调用、访问寄存器管理系统 |
 | sqlite3 | 内置 | 历史数据（Python 3 自带） |
 | pyinstaller | 6.0+ | 打包（build.bat，onedir 模式） |
 
@@ -95,7 +95,7 @@ PySide6 应用
   ↕ window.hmi.call / onEvents（预加载脚本只暴露这几个函数）
 主进程（Node，只做壳）        vibe-hmi/desktop/src/main/      托管后台进程、转发、串口字节成帧
   ↕ 标准输入输出，一行一条 JSON
-Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{rpc,api,poller,gw,maintenance,model_config,assistant}.py
+Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{rpc,api,poller,gw,maintenance,model_config,assistant,regmgr}.py
                               → store / 协议 / 串口 / 历史库 / AI（不依赖 Qt）
 ```
 
@@ -104,6 +104,8 @@ Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{
 `maintenance.py` 是系统设置页要的几样：目录占用、清理旧的串口日志、打包诊断信息（不带含 API Key 的模型配置）。
 后台启动 3 秒后会按保留天数自动清理过期的历史数据和报警（`backend_main.py` 打开，测试里不打开）。
 `model_config.py` 是模型提供商配置：给界面的配置里 API Key 是打码的，测试连接放到工作线程里做（结果走 `job.done`）。
+`regmgr.py` 是寄存器管理系统的客户端（2026-12-16）：登录（cookie `sid`）、翻页取产品和寄存器、把寄存器对应成参数、
+判断能不能导入；联网的都放到工作线程里做（结果走 `job.done`），密码只存在 `config/register_system.json`、交给界面的是打码后的。
 `assistant.py` 是 AI 助手的一轮对话（模型 → 工具 → 总结），整轮在工作线程里做，中间的工具调用走 `ai.tool` 事件；
 它复用原来的 `src/ai/ai_tools.py`（工具）和 `src/ai/llm_client.py`（模型客户端），这两个文件不依赖 Qt。
 `src/ai/llm_worker.py` 仍然依赖 Qt，只给旧界面用。

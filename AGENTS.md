@@ -18,7 +18,7 @@
 - 修改 `.github/workflows/` 中的 CI 配置（除非任务明确要求）
 - 修改 `LICENSE`、`CODE_OF_CONDUCT.md`
 - 在代码中硬编码密钥、Token 或敏感凭证
-- 提交 `vibe-hmi/config/model_config.json`（含 API Key）
+- 提交 `vibe-hmi/config/model_config.json`（含 API Key）和 `vibe-hmi/config/register_system.json`（含密码）
 - 未经确认的大范围重构
 
 ### 敏感区域（禁止自动修改）

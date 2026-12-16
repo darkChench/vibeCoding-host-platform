@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, App as AntApp, Button, ConfigProvider, Result } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import 'dayjs/locale/zh-cn'
@@ -8,6 +8,7 @@ import { PageTag, SideMenu } from './components/SideMenu'
 import { DialogHost } from './components/Dialog'
 import { TopBar } from './components/TopBar'
 import { ChevronDown } from './components/icons'
+import { useFeedback } from './lib/feedback'
 import { useStore } from './lib/store'
 import { AiAssistantPage } from './pages/AiAssistantPage'
 import { AlarmsPage } from './pages/AlarmsPage'
@@ -27,7 +28,7 @@ import { startAssistant } from './state/assistant'
 import { startAppInfo } from './state/appInfo'
 import { backendStatus, restartBackend, startBackendStatus } from './state/backend'
 import { devices, startDevices } from './state/devices'
-import { startMonitor } from './state/monitor'
+import { monitorNotice, pollState, pollStopped, startMonitor } from './state/monitor'
 import { models, startModels } from './state/models'
 import { overview, startOverview, type OverviewData } from './state/overview'
 import { startSerialLog } from './state/serialLog'
@@ -82,8 +83,13 @@ function Shell() {
   const data = useStore(overview)
   const deviceList = useStore(devices)
   const modelState = useStore(models)
-  const tags = useMemo(() => pageTags(serial, data, deviceList, modelState), [serial, data, deviceList, modelState])
+  const polling = useStore(pollState)?.running ?? false
+  const tags = useMemo(() => pageTags(serial, data, deviceList, modelState, polling), [serial, data, deviceList, modelState, polling])
   const failed = status.status === 'failed'
+  const { message } = useFeedback()
+  // 经 ref 取轻提示：message 每次渲染可能不是同一个对象，副作用里直接用会让副作用反复重建
+  const toast = useRef(message)
+  toast.current = message
 
   // 各份状态的订阅只建立一次
   useEffect(() => {
@@ -98,6 +104,23 @@ function Shell() {
     startModels()
     startAssistant()
     startTheme()
+  }, [])
+
+  // 轮询自己停了（串口断开之类）、读采样参数失败：在这里说一声。采样中的数据在页面外面（state/monitor.ts），
+  // 人不一定在实时监控页上，所以提示放在外壳
+  useEffect(() => {
+    const unsubscribeStopped = pollStopped.subscribe(() => {
+      const reason = pollStopped.get()?.reason
+      if (reason) toast.current.warning(`采样已停止：${reason}`)
+    })
+    const unsubscribeNotice = monitorNotice.subscribe(() => {
+      const notice = monitorNotice.get()
+      if (notice) (notice.tone === 'error' ? toast.current.error(notice.text) : toast.current.warning(notice.text))
+    })
+    return () => {
+      unsubscribeStopped()
+      unsubscribeNotice()
+    }
   }, [])
 
   // 导航栏收起 / 展开记在 <html> 上：样式表里按它改宽度和对话框的位置
@@ -190,12 +213,16 @@ function BackendFailed({ info }: { info: BackendStatusInfo }) {
   )
 }
 
-/** 导航栏每项旁边的状态标签。只放有真实状态可显示的；旧界面里那几个写死的装饰性标签不沿用 */
+/**
+ * 导航栏每项旁边的状态标签。只放有真实状态可显示的；旧界面里那几个写死的装饰性标签不沿用。
+ * 采样中"实时监控"那一项是绿色的"采集中"（2026-12-15 起切到别的页面采样不停，靠它知道还在采）；没在采样时照旧写几个点位
+ */
 function pageTags(
   serial: SerialState | null,
   data: OverviewData,
   deviceList: DeviceSummary[],
-  modelState: ModelsState
+  modelState: ModelsState,
+  polling: boolean
 ): Partial<Record<PageId, PageTag>> {
   const connected = serial?.connected ?? false
   const tags: Partial<Record<PageId, PageTag>> = {
@@ -205,8 +232,9 @@ function pageTags(
   }
   // 一台设备都没有时这两项不带标签（设计稿的"设备总览.空态"那一帧；报警的标签照旧）
   if (deviceList.length > 0) tags.deviceManage = { text: `${deviceList.length} 台` }
+  if (polling) tags.monitor = { text: '采集中', tone: 'success' }
   if (data.loaded) {
-    if (deviceList.length > 0) tags.monitor = { text: `${data.sampleCount} 点` }
+    if (!polling && deviceList.length > 0) tags.monitor = { text: `${data.sampleCount} 点` }
     if (data.alarmCount > 0) tags.alarms = { text: String(data.alarmCount), tone: 'warning' }
   }
   if (data.policy) tags.statusPolicy = { text: `${data.policy.timeout} ${data.policy.unit}` }

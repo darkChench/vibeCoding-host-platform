@@ -20,6 +20,7 @@ from src import history_db
 from src.protocol import modbus_protocol as mp
 from src.serial import serial_manager as sm_module
 from src.service import api, rpc
+from src.service import poller as poller_module
 from src.service.poller import Poller
 
 
@@ -111,6 +112,10 @@ class FakeStore:
 
     def sample_params(self, device_id=None):
         return [p for p in self._cur_params(device_id) if p.get("category") == "采样参数"]
+
+    def poll_params(self, device_id=None):
+        return [p for p in self._cur_params(device_id)
+                if p.get("category") == "采样参数" or p.get("status") == "是"]
 
     def unack_count(self, existing_only=False):
         ids = {d["id"] for d in self.devices} if existing_only else None
@@ -282,6 +287,47 @@ class TestPoll:
         methods["poll.stop"]({})
         assert history_db.get_record_count() >= 1, "读成功的数据应该写进历史库"
 
+    def test_status_params_are_polled_but_not_recorded(self, backend, monkeypatch):
+        """状态展示是"是"的参数（多半是配置参数）跟着采样参数一起读、推给界面（实时监控页按读数画灯），
+        但不写进历史库（2026-12-15）"""
+        monkeypatch.setattr(sm_module.serial, "Serial", EchoSerial)
+        monkeypatch.setattr(api.store, "params", {"dev-1": [
+            {"name": "temperature", "address": "1000", "type": "float32", "decimals": 4, "unit": "℃", "category": "采样参数"},
+            {"name": "preheat_ok", "address": "2000", "type": "float32", "decimals": 0, "unit": "-", "category": "配置参数", "status": "是"},
+            {"name": "alarm_limit", "address": "2001", "type": "float32", "decimals": 0, "unit": "-", "category": "配置参数", "status": "否"},
+        ]})
+        recorded = []
+        monkeypatch.setattr(poller_module, "insert_batch", lambda device_id, sample: recorded.append(sample))
+        methods, out = backend.methods, backend.out
+        methods["serial.connect"]({"port": "COM_FAKE"})
+        state = methods["poll.start"]({"interval_s": 0.2})
+        assert state["param_count"] == 2, "采样参数 + 状态展示是是的参数"
+        tick = out.wait_for(lambda m: m.get("event") == "poll.tick")
+        assert set(tick["params"]["values"]) == {"temperature", "preheat_ok"}
+        # 读数按参数的小数位取整：这条的小数位是 0，12.5 读成 12.0
+        assert tick["params"]["values"]["preheat_ok"] == {"ok": True, "value": 12.0, "error": ""}
+        methods["poll.stop"]({})
+        assert recorded and all(set(sample) == {"temperature"} for sample in recorded), "状态参数不进历史库"
+
+    def test_poll_refuses_device_without_sample_params(self, backend, monkeypatch):
+        """开始采样前先看有没有采样参数：只有"状态展示"参数（或者一条都没有）的设备不让开始，正在跑的轮询也不动（2026-12-15）"""
+        monkeypatch.setattr(sm_module.serial, "Serial", EchoSerial)
+        monkeypatch.setattr(api.store, "params", {
+            "dev-1": [{"name": "temperature", "address": "1000", "type": "float32", "decimals": 1, "unit": "℃", "category": "采样参数"}],
+            "dev-2": [{"name": "preheat_ok", "address": "2000", "type": "float32", "decimals": 0, "unit": "-", "category": "配置参数", "status": "是"}],
+        })
+        methods = backend.methods
+        methods["serial.connect"]({"port": "COM_FAKE"})
+        with pytest.raises(rpc.RpcError, match="没有采样参数"):
+            methods["poll.start"]({"device_id": "dev-2", "interval_s": 1})
+        assert methods["poll.get_state"]({})["running"] is False
+        methods["poll.start"]({"device_id": "dev-1", "interval_s": 0.2})
+        with pytest.raises(rpc.RpcError, match="没有采样参数"):
+            methods["poll.start"]({"device_id": "dev-2", "interval_s": 1})
+        state = methods["poll.get_state"]({})
+        assert state["running"] is True and state["device_id"] == "dev-1" and state["param_count"] == 1, "正在跑的轮询没被动"
+        methods["poll.stop"]({})
+
     def test_timeout_is_reported_as_failure_not_zero(self, backend):
         """替身串口不回数据：每一轮都是"超时"，不能出现模拟出来的假读数，也不能画成 0"""
         methods, out = backend.methods, backend.out
@@ -378,6 +424,21 @@ class TestDevicesAndParams:
         assert names("采样参数") == ["temperature"]
         assert names("配置参数") == ["alarm_limit"]
         assert names("all") == ["temperature", "alarm_limit"]
+        # 旧版本的参数没有"状态展示"：返回时补上"否"
+        assert methods["param.list"]({"device_id": "dev-1"})["params"][0]["status"] == "否"
+
+    def test_param_status_defaults_to_no_and_is_validated(self, backend, monkeypatch):
+        """状态展示（2026-12-15 加的）：没给按"否"存；不是 是 / 否 报错"""
+        monkeypatch.setattr(api.store, "validate_param", lambda data, device_id=None, exclude_name=None: {"ok": True, "errors": {}}, raising=False)
+        monkeypatch.setattr(api.store, "save_params", lambda: None, raising=False)
+        monkeypatch.setattr(api.store, "linked_members", lambda link, exclude=None: [], raising=False)
+        base = {"name": "preheat_ok", "display": "预热成功", "address": "2000", "category": "配置参数", "type": "uint16", "access": "只读"}
+        saved = backend.methods["param.save"]({"device_id": "dev-1", "param": base})
+        assert saved["ok"] and saved["param"]["status"] == "否" and saved["param"]["curve"] == "否"
+        saved = backend.methods["param.save"]({"device_id": "dev-1", "param": dict(base, name="fan_ok", status="是")})
+        assert saved["ok"] and saved["param"]["status"] == "是"
+        with pytest.raises(rpc.RpcError, match="状态展示必须是"):
+            backend.methods["param.save"]({"device_id": "dev-1", "param": dict(base, name="x1", status="maybe")})
 
     def test_policy_and_unacknowledged_alarms(self, backend):
         """设备总览页要显示的数字：离线阈值、未确认报警"""

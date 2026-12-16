@@ -1,7 +1,7 @@
 'use strict';
 // 页面规格 01–04:设备总览、设备管理、串口连接、实时监控。每个函数返回 { page, section, cols, frames }。
 const L = require('./lib');
-const { C, T, Row, Col, Tag, Button, IconButton, Select, Input, Checkbox, Segmented, Field, InfoRow, Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Page, Dialog } = L;
+const { C, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, Checkbox, Segmented, Field, InfoRow, Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Page, Dialog } = L;
 const { DEVICES, READINGS, ALARMS } = require('./data');
 
 const spec = (key, section, frames) => ({ page: '页面', section, key, cols: 1, frames });
@@ -72,16 +72,16 @@ function deviceForm(title, values, editing) {
     ],
   });
 }
-// 列表卡撑满、表单卡贴底:设备多了列表自己滚动,表单一直在下面
+// 列表卡撑满、表单卡贴底:设备多了列表自己滚动,表单一直在下面。卡头 2026-12-16 加了"上移""下移"(和参数配置页一样:勾一行调顺序,顺序是各页设备下拉框、总览列表共用的那一份)
 const deviceListCard = (checked) => Card({
   title: '设备列表', tag: Tag('3 台'), h: 'fill',
-  extra: [Button('编辑勾选', { kind: 'secondary', size: 'sm', icon: 'pencil' }), Button('删除勾选', { kind: 'dangerGhost', size: 'sm', icon: 'trash' })],
+  extra: [Button('编辑勾选', { kind: 'secondary', size: 'sm', icon: 'pencil' }), Button('删除勾选', { kind: 'dangerGhost', size: 'sm', icon: 'trash' }), Button('上移', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }), Button('下移', { kind: 'ghost', size: 'sm', icon: 'arrowDown' })],
   children: [Table({ checkbox: true, checked: checked || [], rowH: 40, h: 'fill', columns: DEVICE_COLUMNS.slice(0, 5), rows: DEVICES.map((d) => [d.name, String(d.slave), String(d.params), d.location, d.desc]) })],
 });
 
 function deviceManage() {
   const base = { active: 'deviceManage', connected: true, tags: L.TAGS, title: '设备管理', subtitle: '3 台设备 · 参数在「参数配置」里定义' };
-  const normal = Page(Object.assign({}, base, { name: '02_设备管理', note: '上面是列表(勾一行点"编辑勾选"，勾几行点"删除勾选")，下面是新增表单。"保存设备"是这一页唯一的主操作。', body: [deviceListCard(), deviceForm('新增设备', ['', '1', '', ''], false)] }));
+  const normal = Page(Object.assign({}, base, { name: '02_设备管理', note: '上面是列表(勾一行点"编辑勾选"，勾几行点"删除勾选"；勾一行点"上移""下移"调顺序，到头了点只提示不动)，下面是新增表单。"保存设备"是这一页唯一的主操作。', body: [deviceListCard(), deviceForm('新增设备', ['', '1', '', ''], false)] }));
   return spec('P02_device', '02 设备管理', [
     normal,
     Page(Object.assign({}, base, { name: '02_设备管理.编辑', note: '勾一行点"编辑勾选"：表单变成编辑态，多一个"取消修改"。', body: [deviceListCard([0]), deviceForm('编辑设备：变送器1', ['变送器1', '1', '桌上', '主变送器'], true)] })),
@@ -209,7 +209,7 @@ function serial() {
 /* ======== 04 实时监控 ======== */
 
 // 趋势区 2026-12-04 按用户给的需求重做(方案他审过):不同量纲的曲线不再挤在一根纵轴上。
-// 默认"分组独立分图":同单位、量程接近的合在一张,两张一行、卡片 200 高,放不下时图区纵向滚动;
+// 默认"分组独立分图":同单位、量程接近的合在一张,两张一行、卡片 200 高(2026-12-15 起这一页整页滚动,图卡全排出来,见下面 monitor 里的说明);
 // 另有"叠加"(一张宽图,每个分组一根纵轴,左二右二)和"归一化"(每条曲线按自己的最小～最大折成 0～100%)两种模式。
 // 所有图共用同一个时间窗口:悬浮时是同一条准线、一个提示框;滚轮缩放、拖动平移同步到每一张。
 // 示例曲线按真实量级编,最后一点就是读数卡上的当前值;颜色 = 参数在采样参数里的序号(和界面一致)
@@ -247,12 +247,10 @@ const X_LABELS = ['14:31:05', '14:31:35', '14:32:05'];
 const ZOOM_X = ['14:31:20', '14:31:30', '14:31:40'];
 const CARD_W = 469; // (950 - 12) / 2:两列,中间隔 12
 const CHART_W = CARD_W - 28; // 图比卡窄两边各 14 的内边距
-// 图区的高度:点位卡展开时趋势卡 360 高,去掉卡头、工具行是 248(第一行 200,第二行露出 36);收起后趋势卡 582 高,是 470(两行图卡各 229)。
-// (2026-12-14 顶栏从 56 高改成 64,内容区矮了 8,这里的三个数各减了 8 / 4)
+// 图卡固定 200 高;GRID_H 是一张宽图(叠加 / 归一化)和空图区的高度。
+// (2026-12-15 之前这一页不滚动:图区的高度写死,放不下的在图区里滚;现在整页滚动,图区按内容撑开,见 monitor 里的说明)
 const GRID_H = 248;
-const GRID_H_TILES_UP = 470;
 const CARD_H = 200;
-const CARD_H_TILES_UP = 229;
 
 // 一张图卡:g 决定曲线和纵轴;n 是点数(60 = 最近 1 分钟,20 = 放大后的 20 秒);o.times 是横轴的三个时刻,o.cursorX 是准线(图里的横坐标)
 const trendCard = (g, h, o = {}) => {
@@ -273,12 +271,14 @@ const trendCard = (g, h, o = {}) => {
     },
   });
 };
-// 图卡网格:两张一行;h 是这一块的高度(点位卡展开 / 收起时不一样),放不下的部分在 Figma 里被裁掉,对应界面上的纵向滚动
-const cardGrid = (cards, h) => {
+// 图卡网格:两张一行,按内容撑开(2026-12-15 起这一页整页滚动,所有图卡都排出来,图区不再自己滚动)
+const cardGrid = (cards) => {
   const rows = [];
   for (let i = 0; i < cards.length; i += 2) rows.push(Row(cards.slice(i, i + 2), { name: '图卡行', w: 'fill', gap: 12 }));
-  return Col(rows, { name: '图卡网格', w: 'fill', h, gap: 12, scroll: true });
+  return Col(rows, { name: '图卡网格', w: 'fill', gap: 12 });
 };
+// 几张图卡(两张一行、每张 cardH 高)排出来这一块有多高:算滚动位置用
+const gridH = (cards, cardH) => Math.ceil(cards.length / 2) * cardH + (Math.ceil(cards.length / 2) - 1) * 12;
 // 带下拉箭头的次要按钮(字在左、箭头在右);open 是打开时的样子(主色浅底)
 const dropButton = (text, open) => Row([T(text, { style: 'caption', bold: true, color: open ? C.primary : C.text }), L.Icon('chevronDown', 14, open ? C.primary : C.sub)], {
   name: '按钮/' + text, h: 32, padding: [0, 12], gap: 6, crossAlign: 'center', radius: 'radius/sm', fill: open ? C.soft : C.alt,
@@ -298,16 +298,16 @@ const trendToolbar = (sampling, o = {}) => Row([
   sampling ? Button('暂停', { kind: 'danger', size: 'sm', icon: 'pause' }) : Button('开始采样', { kind: 'primary', size: 'sm', icon: 'play' }),
   Button('清除', { kind: 'secondary', size: 'sm', icon: 'eraser' }),
 ], { name: '工具行', w: 'fill', h: 32, gap: 8, crossAlign: 'center' });
-// 趋势卡:卡头右边跟着最新时写操作提示,缩放、拖动过之后写现在看的窗口
+// 趋势卡:卡头右边跟着最新时写操作提示,缩放、拖动过之后写现在看的窗口;按内容撑开
 const trendArea = (sampling, o) => Card({
   title: '短周期趋势',
   extra: [o.zoomed
     ? T('已缩放：14:31:20 ～ 14:31:40（20 秒）', { style: 'caption', color: C.primary, name: '窗口' })
     : T('滚轮缩放 · 拖动平移 · 双击回到最新', { style: 'caption', color: C.sub, name: '操作提示' })],
-  h: 'fill', gap: 12,
+  gap: 12,
   children: [trendToolbar(sampling, o), o.body],
 });
-// 实时点位卡:卡头右边有"收起"(折成只剩卡头,趋势区跟着变高) / "展开"
+// 实时点位卡:卡头右边有"收起"(折成只剩卡头,下面的跟着上移) / "展开"
 const tiles = (sampling, collapsed, o = {}) => Card({
   title: '实时点位', tag: sampling ? Tag('采集中', 'success') : Tag('未采样'),
   extra: [IconButton(collapsed ? 'chevronDown' : 'chevronUp', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: collapsed ? '展开点位' : '收起点位' })],
@@ -315,6 +315,59 @@ const tiles = (sampling, collapsed, o = {}) => Card({
   children: collapsed ? [] : [MetricGrid((o.readings || READINGS).map((r) => (sampling ? Metric(Object.assign({ state: 'ok', at: '14:32:05' }, r)) : Metric(Object.assign({}, r, { value: '--' })))))],
 });
 
+// 状态监测(2026-12-15 用户提的需求):参数配置里"状态展示"选了"是"的参数,按读数画灯——是 1 绿灯、是 0 红灯,
+// 读数用同色的字再写一遍(颜色永远配文字)。先做成单独的一页,用户看了两版之后定:不单独做页面,夹在实时点位和短周期趋势中间
+// 当一栏,这一页改成整页滚动。卡头 = 标题 + 采集中 + 一句汇总(有红灯是红的、列出是哪几个;有没读到或读数不是 0 / 1、但没有红灯
+// 是黄的;全是 1 是绿的勾;没采样是灰的虚线圈)+ 收起;下面一行 72 高的小格(StatusTile),四格和点位卡的四列上下对齐,超过四个换行;
+// 收起只剩卡头;这台设备没有状态参数时整栏不出现(这四条都是用户定的)。
+// 数据就是实时监控那一次采样(离开这一页采样不停),这一栏不另外读串口,也不放"暂停 / 开始采样"(工具行里有)
+const AT = '14:32:05';
+// 示例:变送器1 上"状态展示"选了"是"的参数。用户举的例子是"预热成功",其余几个是照气体监测仪常见的状态位编的
+const STATUS_FOUR = [
+  { name: 'preheat_ok', label: '预热成功' }, { name: 'sensor_ready', label: '传感器就绪' },
+  { name: 'heater_on', label: '加热器工作' }, { name: 'fan_ok', label: '风机运转' },
+];
+const STATUS_EIGHT = STATUS_FOUR.concat([
+  { name: 'laser_ok', label: '激光器稳定' }, { name: 'purge_ok', label: '吹扫完成' },
+  { name: 'chamber_ok', label: '气室正常' }, { name: 'temp_ok', label: '恒温正常' },
+]);
+// 每一格的状态:states 里写第几个是什么(没写的是读数 1 的绿灯);没在采样时全是"未采样"
+const statusStates = (o, sampling) => o.list.map((p, i) => (sampling ? Object.assign({ at: AT }, (o.states && o.states[i]) || { state: 'on', value: '1' }) : { state: 'idle' }));
+const statusGrid = (list) => {
+  const rows = [];
+  for (let i = 0; i < list.length; i += 4) {
+    const tiles = list.slice(i, i + 4);
+    // 最后一行不满四个:右边用看不见的占位补满,格子还是四列的宽、靠左排(和界面里的四列网格一样)
+    const pad = Array.from({ length: 4 - tiles.length }, () => Row([], { name: '占位', w: 'fill', h: 1 }));
+    rows.push(Row(tiles.concat(pad), { name: '状态格一行', w: 'fill', gap: 12 }));
+  }
+  return Col(rows, { name: '状态格', w: 'fill', gap: 12 });
+};
+const statusSummary = (o, sampling) => {
+  const states = statusStates(o, sampling);
+  const n = states.length;
+  const count = (s) => states.filter((x) => x.state === s).length;
+  if (!sampling) return [Icon('circleDashed', 16, C.sub), T(n + ' 个状态参数还没有采样', { color: C.sub, name: '汇总' })];
+  if (count('off')) {
+    const names = o.list.filter((p, i) => states[i].state === 'off').map((p) => p.label);
+    return [Icon('circleX', 16, C.danger), T(n + ' 个状态参数里 ' + names.length + ' 个是 0（红灯）', { color: C.danger, name: '汇总' }), Tag(names.join('、'), 'danger')];
+  }
+  const wrong = [count('fail') ? count('fail') + ' 个读取失败' : null, count('odd') ? count('odd') + ' 个读数不是 0 / 1' : null].filter(Boolean);
+  if (wrong.length) return [Icon('alert', 16, C.warning), T(n + ' 个状态参数里 ' + wrong.join('、'), { color: C.warning, name: '汇总' })];
+  return [Icon('circleCheck', 16, C.success), T(n + ' 个状态参数都是 1（绿灯）', { name: '汇总' })];
+};
+// 状态监测那一栏:没有状态参数时是 null(Page 会把 null 过滤掉)
+const statusStrip = (o) => {
+  const s = o.status;
+  if (!s) return null;
+  const collapsed = !!o.statusUp;
+  const toggle = IconButton(collapsed ? 'chevronDown' : 'chevronUp', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: collapsed ? '展开状态监测' : '收起状态监测' });
+  return Card({
+    title: '状态监测', tag: o.sampling ? Tag('采集中', 'success') : Tag('未采样'), after: statusSummary(s, o.sampling), extra: [toggle],
+    padding: collapsed ? [14, 20, 14, 20] : undefined,
+    children: collapsed ? [] : [statusGrid(statusStates(s, o.sampling).map((x, i) => L.StatusTile(Object.assign({ label: s.list[i].label }, x))))],
+  });
+};
 // 叠加模式的一张宽图:四个分组各一根纵轴——左边压力/密度(MPa)、密度(kg/m3),右边温度(℃)、微水(PPM);卡头就是图例
 const overlayCard = () => {
   const w = 950;
@@ -404,14 +457,17 @@ const singleCards = () => MULTI_READINGS.map((r, i) => {
     },
   });
 });
-// "曲线"下拉(从按钮下面展开):第一行说明最多 30 条;中间每条曲线一行(勾选 = 显示),列表最多露出 5 行、多了滚动;最下面一行是全选 / 全不选 / 重新自动分组
+// "曲线"下拉(从按钮下面展开):第一行说明最多 30 条;中间每条曲线一行(勾选 = 显示),列表最多露出 5 行、多了滚动;最下面一行是全选 / 全不选 / 重新自动分组。
+// 浮层的坐标(2026-12-15 照导出图里界面的实际落点改过):下落的框在按钮下面空 4(组件库的做法),左缘和按钮的左缘对齐;
+// 挂在图卡"更多"按钮下面的两个右缘和按钮的右缘对齐。加按钮、改宽度之后工具行会挪,浮层的坐标要跟着改
 const curveMenu = (x, y) => Col([
   L.Menu([{ kind: 'caption', label: '最多同时显示 30 条曲线' }], { name: '说明', plain: true }),
   L.Menu(MULTI_READINGS.map((r) => ({ kind: 'check', label: r.label + '(' + r.unit + ')', checked: r.label !== 'scce温度', active: r.label === 'cps121温度' })), { name: '曲线列表', plain: true, h: 160, scroll: true }),
   L.Menu([{ kind: 'sep' }, { kind: 'footer', labels: ['全选', '全不选', '重新自动分组'] }], { name: '底部', plain: true }),
 ], { name: '曲线下拉', x, y, w: 260, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
 // 一张图卡的"更多"菜单(从按钮下面展开):量程四选一(固定量程优先于工具行的"自动量程")、移到分组、不显示。
-// 故意只有 209 高:800 高的窗口里第一行图卡的按钮下面只剩 220 左右,再长弹层就得翻到上面去;设备量程写在"固定量程"的表单里
+// 高度还是 2026-12-04 定的 209(那时窗口里第一行图卡的按钮下面只剩 220 左右;现在整页能滚动,这些帧画成滚到底,高度没改);
+// 设备量程写在"固定量程"的表单里
 const cardMenu = (x, y) => L.Menu([
   { kind: 'radio', label: '自动（随数据）', checked: true },
   { kind: 'radio', label: '从零开始' },
@@ -420,15 +476,16 @@ const cardMenu = (x, y) => L.Menu([
   { kind: 'sep' },
   { kind: 'item', label: '移到分组', sub: true },
   { kind: 'item', label: '不显示这张图的曲线', danger: true },
-], { name: '图卡菜单', x, y, w: 232 });
+], { name: '图卡菜单', x, y, w: 230 });
 // "固定量程"的小表单(挂在"更多"按钮下面,右缘和按钮对齐):最小值、最大值(带单位),留空的那一头还是自动;小字那行是设备量程,只做参考、不改配置
 const fixedRangeForm = (x, y) => Col([
   T('固定量程', { bold: true, name: '标题' }),
-  Row([T('最小值', { w: 48, color: C.sub }), Input('0.39', { w: 88, mono: true, focus: true, name: '最小值' }), T('最大值', { w: 48, color: C.sub }), Input('0.43', { w: 88, mono: true, name: '最大值' }), T('MPa', { style: 'caption', color: C.sub })], { name: '输入行', w: 'fill', gap: 8, crossAlign: 'center' }),
-  T('留空 = 自动 · 设备量程 -1.0 ～ 1.0 MPa', { style: 'caption', color: C.sub, name: '说明' }),
+  Row([T('最小值', { w: 48, color: C.sub }), Input('0.395', { w: 88, mono: true, focus: true, name: '最小值' }), T('最大值', { w: 48, color: C.sub }), Input('0.415', { w: 88, mono: true, name: '最大值' }), T('MPa', { style: 'caption', color: C.sub })], { name: '输入行', w: 'fill', gap: 8, crossAlign: 'center' }),
+  T('留空 = 自动 · 设备量程 -1 ～ 1 MPa', { style: 'caption', color: C.sub, name: '说明' }),
   Row([Row([], { name: '撑开', grow: 1, h: 1 }), Button('取消', { size: 'sm' }), Button('应用', { size: 'sm', kind: 'primary' })], { name: '按钮行', w: 'fill', gap: 8, crossAlign: 'center' }),
-], { name: '固定量程表单', x, y, w: 360, h: 'hug', padding: 14, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
-// 联动的悬浮提示:时刻 + 每条可见曲线的值(和读数卡同一个时刻)
+], { name: '固定量程表单', x, y, w: 362, h: 'hug', padding: 14, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+// 联动的悬浮提示:时刻 + 每条可见曲线的值(和读数卡同一个时刻)。坐标照界面的落点(2026-12-15 改):跟着鼠标——右边 12、下面 12,
+// 出了看得见的范围就贴着底边;这一帧鼠标停在第一张图图区的上下居中、竖虚线在窗口坐标 509
 const trendTooltip = (x, y) => L.Tooltip({
   name: '悬浮提示', x, y, w: 250, title: '14:31:36',
   rows: [
@@ -442,39 +499,82 @@ const trendTooltip = (x, y) => L.Tooltip({
 
 function monitor() {
   const base = { active: 'monitor', title: '实时监控', subtitle: '变送器1 · 8 个采样点位', actions: [T('设备', { color: C.sub }), Select('变送器1 (slave 1)', { w: 200, name: '监控的设备' })] };
+  // 多压力传感器设备那个下拉 221 宽(界面按文字宽度撑开:文字宽 169 + 内边距和箭头 48 + 余量 4;2026-12-15 照界面改,原来 240。预演按字宽估算会说放不下,
+  // 照文字宽刚好放下的 217 在 Figma 里会折成两行,所以界面和这里都留了余量)。Figma 和界面用的都是 Noto Sans SC,文字实际 167 宽、放得下,标成有意的
+  const multi = { subtitle: '多压力传感器设备 · 8 个采样点位', actions: [T('设备', { color: C.sub }), Select('多压力传感器设备 (slave 1)', { w: 221, overflow: true, name: '监控的设备' })] };
+  // 2026-12-15 起这一页页头固定、内容整页上下滚动(用户定的:中间加了"状态监测"一栏,一屏放不下):卡片按内容撑开,图卡全排出来。
+  // scroll 是这一帧画成滚上去多少:'top' 滚到顶;'bottom' 滚到底;'trend' 滚到趋势卡的卡头贴着页头(滚不到那么多就滚到底)。
+  // 各块的高度照导出图里量到的算:Figma 里比预演各多一点(带图标按钮的卡头 30、只有文字的 24、读数小格 98;预演算的是 28 / 22 / 96,
+  // 照预演的算滚到底会差 10 像素);内容视口 654 高,滚到底 = 内容总高 − 654
+  const VIEW_H = 654;
+  const OLD_TREND_TOP = 430; // 整页滚动之前趋势卡在导出图里的 y(滚到顶、没有状态监测那一栏);浮层的坐标是照它定的
+  const rowsOf = (n, perRow) => Math.ceil(n / perRow);
+  const tilesH = (o) => {
+    const rows = rowsOf((o.readings || READINGS).length, 4);
+    return o.tilesUp ? 58 : 76 + rows * 98 + (rows - 1) * 12;
+  };
+  const stripH = (o) => (!o.status ? 0 : o.statusUp ? 58 : 76 + rowsOf(o.status.list.length, 4) * 84 - 12);
+  const trendTop = (o) => tilesH(o) + 16 + (o.status ? stripH(o) + 16 : 0);
+  const scrollTop = (o) => {
+    if (o.scroll === 'top') return 0;
+    const bottom = Math.max(0, trendTop(o) + 114 + o.trend.gridH + 16 - VIEW_H);
+    return o.scroll === 'trend' ? Math.min(bottom, trendTop(o)) : bottom;
+  };
+  // 浮层挂在帧的绝对坐标上:趋势卡比 OLD_TREND_TOP 挪了多少,浮层跟着挪多少
+  const shift = (o) => 130 + trendTop(o) - scrollTop(o) - OLD_TREND_TOP;
   // overlay 是浮在这一帧上面的东西(下拉、菜单、提示框),节点里带着绝对坐标
-  const page = (name, note, o, overlay) => Page(Object.assign({}, base, { name, note, connected: true, tags: L.TAGS }, o, overlay ? { overlay } : {}));
-  const grouped = (o) => cardGrid((o.groups || GROUPS).map((g) => trendCard(g, o.cardH || CARD_H, o)), o.gridH || GRID_H);
+  // 采集中的帧(默认)侧栏"实时监控"是绿色的"采集中";没在采样的那一帧自己传 tags。
+  // 一帧的 body:实时点位卡 → 状态监测(没有状态参数就不画)→ 趋势卡
+  const page = (name, note, o, overlay) => Page(Object.assign(
+    {}, base, { name, note, connected: true, tags: L.TAGS_SAMPLING, fixedHead: true, scrollTop: scrollTop(o),
+      body: [tiles(o.sampling, o.tilesUp, { readings: o.readings }), statusStrip(o), trendArea(o.sampling, o.trend)] },
+    o.view || {}, overlay ? { overlay } : {}));
+  // 分组分图的图区(gridH 是这一块的高,算滚动位置用);o 里的 zoomed / cursorX / groups / n / times 原样带给图卡和工具行
+  const grouped = (o) => Object.assign({ body: cardGrid((o.groups || GROUPS).map((g) => trendCard(g, CARD_H, o))), gridH: gridH(o.groups || GROUPS, CARD_H) }, o);
   const emptyTrend = Col([T('点了「开始采样」后，这里画出最近一段时间的曲线', { style: 'body', color: C.sub, align: 'center' })], { name: '空图区', w: 'fill', h: GRID_H, align: 'center', crossAlign: 'center' });
+  const RED = { list: STATUS_FOUR, states: { 0: { state: 'off', value: '0' } } };
+  const GOOD = { list: STATUS_FOUR };
+  const top = { scroll: 'top' };
+  const bottom = { scroll: 'bottom' };
+  const wide = (mode, body) => Object.assign({}, bottom, { sampling: true, status: GOOD, trend: { mode, body, gridH: GRID_H } });
+  const link = Object.assign({}, bottom, { sampling: true, status: GOOD, trend: grouped({ cursorX: 210 }) });
+  const cardSetup = Object.assign({}, bottom, { sampling: true, status: GOOD, trend: grouped({}) });
+  const curves = { sampling: true, readings: MULTI_READINGS, view: multi, trend: { body: cardGrid(MULTI_GROUPS.map((g) => multiCard(g, CARD_H))), gridH: gridH(MULTI_GROUPS, CARD_H), curveCount: 7, curvesOpen: true } };
+  const single = { sampling: true, readings: MULTI_READINGS, view: multi, scroll: 'trend', trend: { body: cardGrid(singleCards()), gridH: gridH(MULTI_READINGS, CARD_H), mode: 'single', curveCount: 8 } };
+  const PAGE_NOTE = '这一页 2026-12-15 起页头固定、内容整页上下滚动(用户定的):实时点位 → 状态监测 → 短周期趋势,卡片按内容撑开,一屏放不下。';
   return spec('P04_monitor', '04 实时监控', [
-    page('04_实时监控', '采集中,默认的分组分图:同单位、量程接近的合在一张(压力·密度 / 温度 / 密度kg / 微水),两张一行、各 200 高、各有一根纵轴;放不下的在图区里滚动(第二行被卡片底边裁掉一截)。工具行一行放完。点位卡头的箭头能把它收起。',
-      { body: [tiles(true), trendArea(true, { body: grouped({}) })] }),
-    page('04_实时监控.点位卡收起', '点位卡收成只剩卡头(用户 2026-12-04 定的):趋势区多出 222,两行图卡各 229 高都看得见(顶栏 64 高之后矮了 8)。',
-      { body: [tiles(true, true), trendArea(true, { body: grouped({ cardH: CARD_H_TILES_UP, gridH: GRID_H_TILES_UP }) })] }),
-    page('04_实时监控.联动', '鼠标停在任意一张图上:所有图同一条竖虚线(同一个时刻),旁边只有一个提示框,列出这一刻每条曲线的值和单位。',
-      { body: [tiles(true), trendArea(true, { body: grouped({ cursorX: 210 }) })] }, [trendTooltip(520, 578)]),
-    page('04_实时监控.曲线选择', '"曲线"下拉(换成 8 条曲线的设备):每条一行,勾上 = 显示;列表最多露出 5 行、多了滚动;最下面一行是全选 / 全不选 / 重新自动分组。同单位的 4 路压力合在一张图里。曲线再多工具行也还是一行。按钮上的数字是显示中的条数(勾掉一条就是 7)。',
-      { subtitle: '多压力传感器设备 · 8 个采样点位', actions: [T('设备', { color: C.sub }), Select('多压力传感器设备 (slave 1)', { w: 240, name: '监控的设备' })],
-        body: [tiles(true, false, { readings: MULTI_READINGS }), trendArea(true, { curveCount: 7, curvesOpen: true, body: cardGrid(MULTI_GROUPS.map((g) => multiCard(g, CARD_H)), GRID_H) })] },
-      [curveMenu(457, 508)]),
-    page('04_实时监控.图表设置', '一张图卡的"更多"菜单:量程四选一(自动 / 从零开始 / 固定量程 / 恢复默认,固定量程优先于工具行的"自动量程")、移到分组、不显示这张图的曲线(一张图里可能有几条曲线,这一项一次隐藏整张图的)。菜单故意不长:第一行图卡的按钮下面只剩 220 左右。',
-      { body: [tiles(true), trendArea(true, { body: grouped({}) })] }, [cardMenu(507, 562)]),
-    page('04_实时监控.固定量程', '点了"固定量程…":挂在"更多"按钮下面的小表单——最小值、最大值(带单位),留空的那一头还是自动;小字是设备量程,只做参考、不改参数配置。应用后这张图不再跟着数据伸缩。',
-      { body: [tiles(true), trendArea(true, { body: grouped({}) })] }, [fixedRangeForm(379, 562)]),
-    page('04_实时监控.叠加', '多 Y 轴叠加模式:一张宽图,每个分组一根纵轴(左边压力/密度 MPa、密度 kg/m3,右边温度 ℃、微水 PPM),卡头就是图例。分组超过四个时,多出来的分组照自己的量程画、不显示刻度。',
-      { body: [tiles(true), trendArea(true, { mode: '叠加', body: overlayCard() })] }),
-    page('04_实时监控.归一化', '归一化模式:一张宽图,每条曲线按自己在窗口里的最小～最大折成 0～100%;悬浮提示里显示的是真实值。',
-      { body: [tiles(true), trendArea(true, { mode: '归一化', body: normalizedCard() })] }),
-    page('04_实时监控.独立', '"独立"画法(2026-12-14 用户提的):每条曲线自己一张图,不用再一条条"移到分组"。两张一行、各 200 高,放不下时图区纵向滚动;每张图的量程按它自己那条曲线定。开着时"独立"按钮是主色浅底,后面三种多曲线的画法变灰;再点一次"独立"、或点那三种里的任意一种就回去。图卡的"更多"菜单里没有"移到分组"(每张已经只有一条)。',
-      { subtitle: '多压力传感器设备 · 8 个采样点位', actions: [T('设备', { color: C.sub }), Select('多压力传感器设备 (slave 1)', { w: 240, name: '监控的设备' })],
-        body: [tiles(true, false, { readings: MULTI_READINGS }), trendArea(true, { mode: 'single', curveCount: 8, body: cardGrid(singleCards(), GRID_H) })] }),
-    page('04_实时监控.缩放', '滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口,工具行多一个"回到最新"(双击图也回去)。所有图的横轴一起缩放、平移。',
-      { body: [tiles(true), trendArea(true, { zoomed: true, body: grouped({ groups: ZOOM_GROUPS, n: 20, times: ZOOM_X }) })] }),
-    page('04_实时监控.未采样', '连上了但没开始采样:读数是 --,图区只有一句提示,主操作是"开始采样"。离开这一页采样自动停。',
-      { body: [tiles(false), trendArea(false, { body: emptyTrend })] }),
-    page('04_实时监控.未连接', '串口没连:只剩一句提示。',
-      { connected: false, tags: Object.assign({}, L.TAGS, { serial: OFFLINE }),
-        body: [Card({ title: '实时点位', tag: Tag('未采样'), h: 'fill', children: [L.Empty('串口未连接：在右上角连接串口后，就能开始采样', { h: 'fill', icon: 'plug' })] })] }),
+    page('04_实时监控', '采集中(2026-12-15 起切到别的页面采样不停,导航栏"实时监控"是绿色的"采集中")。' + PAGE_NOTE + '第一屏只露出来第一行图卡的上半截,往下滚看全部(见"滚动"那一帧)。默认的分组分图:同单位、量程接近的合在一张,两张一行、各 200 高、各有一根纵轴。状态监测:参数配置里"状态展示"选了"是"的参数,一个一格——读数是 1 绿灯、是 0 红灯,读数用同色的字再写一遍;卡头一句汇总,有红灯时是红的、列出是哪几个;右边的箭头能把它收起。这台设备没有状态参数时整栏不出现。',
+      Object.assign({}, top, { sampling: true, status: RED, trend: grouped({}) })),
+    page('04_实时监控.滚动', '往下滚到底:' + PAGE_NOTE + '实时点位卡滚出视野,状态监测只露出下面一行格子,两行图卡都看得见。图卡全排出来、图区不再自己滚动(曲线多时页面更长)。',
+      Object.assign({}, bottom, { sampling: true, status: RED, trend: grouped({}) })),
+    page('04_实时监控.状态监测收起', '点了卡头右边的箭头:状态监测只剩卡头一行(58 高)——标题、采集中、汇总那句话(不展开也知道有没有红灯)、展开箭头。',
+      Object.assign({}, top, { sampling: true, status: RED, statusUp: true, trend: grouped({}) })),
+    page('04_实时监控.状态监测两行', '状态参数超过四个:一行四个、多的换行(这台设备八个,两行;第二行里有一个红灯、一个读取失败)。汇总那句话写的是八个里的情况,红色优先。',
+      Object.assign({}, top, { sampling: true, status: { list: STATUS_EIGHT, states: { 4: { state: 'off', value: '0' }, 6: { state: 'fail', error: '读取失败：超时' } } }, trend: grouped({}) })),
+    page('04_实时监控.状态读取失败', '采样中读数不对的两种:某一轮没读到是红的叉圈、写"读取失败"和原因(和实时点位的读数卡一个做法);读数不是 0 / 1(比如 2,或者设备回的 NaN)是黄灯、读数照实写,不算读取失败(用户定的)。汇总那句是黄的、写明几个;有红灯时红色优先。',
+      Object.assign({}, top, { sampling: true, status: { list: STATUS_FOUR, states: { 1: { state: 'fail', error: '读取失败：超时' }, 2: { state: 'odd', value: '2' } } }, trend: grouped({}) })),
+    page('04_实时监控.点位卡收起', '点位卡收成只剩卡头(用户 2026-12-04 定的):状态监测和趋势跟着上移;两行图卡要看全再往下滚。工具行一行放完。',
+      Object.assign({}, top, { sampling: true, tilesUp: true, status: GOOD, trend: grouped({}) })),
+    page('04_实时监控.联动', '鼠标停在任意一张图上:所有图同一条竖虚线(同一个时刻),旁边只有一个提示框,列出这一刻每条曲线的值和单位。这一帧画成滚到底的样子。',
+      link, [trendTooltip(521, 651 + shift(link))]),
+    page('04_实时监控.曲线选择', '"曲线"下拉(换成 8 条曲线的设备):每条一行,勾上 = 显示;列表最多露出 5 行、多了滚动;最下面一行是全选 / 全不选 / 重新自动分组。同单位的 4 路压力合在一张图里。曲线再多工具行也还是一行。按钮上的数字是显示中的条数(勾掉一条就是 7)。这台设备没有"状态展示"是"是"的参数,所以没有状态监测这一栏,页面也不用滚。',
+      curves, [curveMenu(514, 515 + shift(curves))]),
+    page('04_实时监控.图表设置', '一张图卡的"更多"菜单:量程四选一(自动 / 从零开始 / 固定量程 / 恢复默认,固定量程优先于工具行的"自动量程")、移到分组、不显示这张图的曲线(一张图里可能有几条曲线,这一项一次隐藏整张图的)。画成滚到底的样子。',
+      cardSetup, [cardMenu(509, 570 + shift(cardSetup))]),
+    page('04_实时监控.固定量程', '点了"固定量程…":挂在"更多"按钮下面的小表单——最小值、最大值(带单位),留空的那一头还是自动;小字是设备量程,只做参考、不改参数配置。应用后这张图不再跟着数据伸缩。画成滚到底的样子。',
+      cardSetup, [fixedRangeForm(377, 570 + shift(cardSetup))]),
+    page('04_实时监控.叠加', '多 Y 轴叠加模式:一张宽图,每个分组一根纵轴(左边压力/密度 MPa、密度 kg/m3,右边温度 ℃、微水 PPM),卡头就是图例。分组超过四个时,多出来的分组照自己的量程画、不显示刻度。画成滚到底的样子(只露出来点位卡的第二行)。',
+      wide('叠加', overlayCard())),
+    page('04_实时监控.归一化', '归一化模式:一张宽图,每条曲线按自己在窗口内的最小～最大折成 0～100%;悬浮提示里显示的是真实值。画成滚到底的样子。',
+      wide('归一化', normalizedCard())),
+    page('04_实时监控.独立', '"独立"画法(2026-12-14 用户提的):每条曲线自己一张图,不用再一条条"移到分组"。两张一行、各 200 高;每张图的量程按它自己那条曲线定。开着时"独立"按钮是主色浅底,后面三种多曲线的画法变灰;再点一次"独立"、或点那三种里的任意一种就回去。图卡的"更多"菜单里没有"移到分组"(每张已经只有一条)。八张图卡四行,一屏放不下:画成滚到趋势卡的卡头贴着页头。',
+      single),
+    page('04_实时监控.缩放', '滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口,工具行多一个"回到最新"(双击图也回去)。所有图的横轴一起缩放、平移。画成滚到底的样子。',
+      Object.assign({}, bottom, { sampling: true, status: GOOD, trend: grouped({ groups: ZOOM_GROUPS, n: 20, times: ZOOM_X, zoomed: true }) })),
+    page('04_实时监控.未采样', '连上了但没开始采样:读数是 --,状态监测是灰的虚线圈 + "未采样",图区只有一句提示,主操作是"开始采样"。2026-12-15 起离开这一页采样不再停:在别的页面上,导航栏"实时监控"那一项是绿色的"采集中"(这一帧没在采样,还是"8 点");回到这一页,离开那段的曲线接着画。',
+      Object.assign({}, top, { sampling: false, status: RED, view: { tags: L.TAGS }, trend: { body: emptyTrend, gridH: GRID_H } })),
+    Page(Object.assign({}, base, { name: '04_实时监控.未连接', note: '串口没连:只剩一句提示。', connected: false, tags: Object.assign({}, L.TAGS, { serial: OFFLINE }),
+      body: [Card({ title: '实时点位', tag: Tag('未采样'), h: 'fill', children: [L.Empty('串口未连接：在右上角连接串口后，就能开始采样', { h: 'fill', icon: 'plug' })] })] })),
   ]);
 }
 

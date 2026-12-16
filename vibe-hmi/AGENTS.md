@@ -41,7 +41,8 @@ node design/antd-tokens.mjs && python design/check_tokens.py
 两套界面共用同一份 `config/`、`save/`、`history/`，串口同一时间只能被一个程序占用：不要同时开着两个。
 打包出来的 Electron 版默认用的不是这些目录（安装版在 `%APPDATA%\vibe-hmi\data`，便携版在解压出来的文件夹里），但串口同样只能给一个程序用。
 
-**`desktop/dist-electron/` 永远不提交、不外传**：安装包和便携 zip 里带着 `config/*.json`，其中的 `model_config.json` 含 API Key。
+**`desktop/dist-electron/` 永远不提交、不外传**：安装包和便携 zip 里带着 `config/*.json`，其中的 `model_config.json` 含 API Key，
+  `register_system.json` 含寄存器管理系统的密码。
 
 ## 架构约束
 
@@ -51,7 +52,8 @@ node design/antd-tokens.mjs && python design/check_tokens.py
 - 弹框统一走 `src/dialogs.py`，轻提示统一走 `src/toast.py`（2026-11-26 用户确认的设计）。文案惯例：标题说"是什么事"，
   说明说"该怎么办"；失败类把报文、异常等细节放进 `detail`。简短的成功反馈用轻提示，不打断操作
 - **Python 后台**（给 Electron 界面用）：入口 `src/backend_main.py`，通信在 `src/service/rpc.py`，方法表在 `src/service/api.py`，
-  轮询在 `src/service/poller.py`。这几个文件和 `src/serial/serial_manager.py` 不依赖 Qt，新增代码也要保持这样；
+  轮询在 `src/service/poller.py`，访问寄存器管理系统的在 `src/service/regmgr.py`。这几个文件和 `src/serial/serial_manager.py`
+  不依赖 Qt，新增代码也要保持这样；
   旧界面靠 `src/qt_bridge.py` 把串口事件转成 Qt 信号。界面迁移到哪一页，就在 `api.py` 补哪一组方法，并配测试
 - 后台的标准输出只属于协议（一行一条 JSON），业务代码里的 `print` 和异常堆栈必须走标准错误
 - Electron 界面的分层和约定见 [desktop/README.md](desktop/README.md) 的「三层结构」「要守住的约定」「做一个新页面」
@@ -66,7 +68,7 @@ node design/antd-tokens.mjs && python design/check_tokens.py
 
 ## 禁止事项
 
-- 禁止提交 `config/model_config.json`（含 API Key）
+- 禁止提交 `config/model_config.json`（含 API Key）和 `config/register_system.json`（含寄存器管理系统的密码）
 - `config/`、`save/`、`history/`、`build/`、`dist/`、`.venv/` 均为运行时/构建产物，禁止提交
 - 禁止删除或跳过 `tests/` 现有测试用例
 - 禁止直接使用 `QMessageBox`，也不要新开独立的弹窗窗口：都用 `src/dialogs.py`（遮罩 + 卡片是主窗口的子控件）

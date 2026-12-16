@@ -1,14 +1,14 @@
 import { useState, type Key } from 'react'
 import { Button, Card, Form, Input, InputNumber, Space, Table } from 'antd'
 import type { TableProps } from 'antd'
-import { Pencil, Save, Trash2 } from '../components/icons'
+import { ArrowDown, ArrowUp, Pencil, Save, Trash2 } from '../components/icons'
 import { api } from '../api'
 import type { DeviceFields, DeviceSummary } from '../api'
 import { PageHeader, StatusTag } from '../components/ui'
 import { errorText } from '../lib/hmi'
 import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
-import { devices } from '../state/devices'
+import { devices, refreshDevices } from '../state/devices'
 import { refreshOverview } from '../state/overview'
 
 /**
@@ -16,8 +16,10 @@ import { refreshOverview } from '../state/overview'
  *
  * 内容的档次：
  *   一级  表单的"保存设备"——本页唯一的主操作
- *   二级  卡片头上的"编辑勾选""删除勾选"
+ *   二级  卡片头上的"编辑勾选""删除勾选""上移""下移"
  * 勾选一行再点"编辑勾选"，这一台就填进下面的表单；保存后表单清空，回到新增。
+ * 勾选一行点"上移""下移"和相邻的一台换位置（2026-12-16 加的，和参数配置页一样）：设备的次序是各页设备下拉框、
+ * 总览设备列表共用的那一份，换完各处都跟着变。
  */
 export function DeviceManagePage() {
   const { message, confirm } = useFeedback()
@@ -36,7 +38,7 @@ export function DeviceManagePage() {
     setSelected([])
   }
 
-  /** 没勾就点了"编辑勾选""删除勾选"：说一句该怎么办（设计稿里这两个按钮不置灰） */
+  /** 没勾就点了"编辑勾选""上移""下移"：说一句该怎么办（设计稿里卡头的按钮都不置灰） */
   function pickFirst(): DeviceSummary | null {
     const target = list.find((device) => device.id === selected[0])
     if (!target) message.info('请先在列表里勾选设备')
@@ -49,6 +51,24 @@ export function DeviceManagePage() {
     form.setFieldsValue({ name: target.name, slave_id: target.slave_id, location: target.location, desc: target.desc })
     setEditing(target)
     setDirty(false)
+  }
+
+  /** 勾一行点"上移""下移"：和相邻的一台换位置。已经在头上（或尾上）就只说一声，不动 */
+  async function move(direction: 'up' | 'down'): Promise<void> {
+    const target = pickFirst()
+    if (!target) return
+    const index = list.findIndex((device) => device.id === target.id)
+    if ((direction === 'up' && index <= 0) || (direction === 'down' && index >= list.length - 1)) {
+      message.info(direction === 'up' ? '这台已经在最上面了' : '这台已经在最下面了')
+      return
+    }
+    try {
+      await api.device.move({ device_id: target.id, direction })
+      // 勾选留着（按 id 认行，换了位置还在这一台上）；总览的设备表每次进页面重读，这里不用另外刷新
+      await refreshDevices()
+    } catch (error) {
+      message.error(`移动失败：${errorText(error)}`)
+    }
   }
 
   async function deleteSelected(): Promise<void> {
@@ -124,6 +144,12 @@ export function DeviceManagePage() {
             </Button>
             <Button size="small" type="text" danger icon={<Trash2 />} onClick={() => void deleteSelected()}>
               删除勾选
+            </Button>
+            <Button size="small" type="text" icon={<ArrowUp />} onClick={() => void move('up')}>
+              上移
+            </Button>
+            <Button size="small" type="text" icon={<ArrowDown />} onClick={() => void move('down')}>
+              下移
             </Button>
           </Space>
         }

@@ -21,7 +21,7 @@ from typing import Any, Callable
 from .. import history_db, paths
 from ..store import DEFAULT_POLICY, _parse_addr, store
 from ..serial.serial_manager import serial_manager
-from . import assistant, gw, maintenance, model_config, rpc
+from . import assistant, gw, maintenance, model_config, regmgr, rpc
 from .poller import Poller
 
 APP_NAME = "multi-protocol-hmi"
@@ -398,6 +398,21 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             poller.stop()
         return {"deleted": len(value), "device_id": store.current_device_id}
 
+    def device_move(params: dict) -> dict:
+        """把一台设备上移或下移一位（2026-12-16 加的，和参数的上移下移一样）。
+        设备的次序是各页设备下拉框、总览设备列表共用的那一份"""
+        device_id = _required_id(params)
+        direction = params.get("direction")
+        if direction not in ("up", "down"):
+            raise rpc.invalid_params("direction 必须是 up 或 down")
+        position = next(i for i, d in enumerate(store.devices) if d["id"] == device_id)
+        target = position - 1 if direction == "up" else position + 1
+        if not (0 <= target < len(store.devices)):
+            return {"moved": False}
+        store.devices[position], store.devices[target] = store.devices[target], store.devices[position]
+        store.save_devices()
+        return {"moved": True}
+
     # ===== 参数 =====
     def param_list(params: dict) -> dict:
         """某设备的参数表；category 给 "采样参数" / "配置参数" 就只返回那一类"""
@@ -412,8 +427,14 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         # 每条带上 link_devices：还和哪些设备关联着（同一条定义在别的哪些设备上也有）；没关联的是空列表
         names = {d["id"]: d["name"] for d in store.devices}
         owner = device_id or store.current_device_id
-        return {"params": [dict(p, link_devices=[names.get(d, d) for d, _ in store.linked_members(p["link"], exclude=owner)])
-                           if p.get("link") else dict(p, link_devices=[]) for p in items]}
+
+        def decorated(p: dict) -> dict:
+            item = dict(p)
+            item.setdefault("status", "否")  # 旧版本存下来的参数没有"状态展示"这个字段
+            item["link_devices"] = [names.get(d, d) for d, _ in store.linked_members(p["link"], exclude=owner)] if p.get("link") else []
+            return item
+
+        return {"params": [decorated(p) for p in items]}
 
     def _clean_param(data: dict) -> dict:
         """把界面交上来的参数定义整理成存进 params.json 的样子：字段齐全，数字是数字"""
@@ -422,6 +443,9 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         curve = data.get("curve") or "否"  # 没给（空值）按"否"存，和参数表的默认值一致
         if curve not in _PARAM_CURVES:
             raise rpc.invalid_params("曲线展示必须是 是 / 否")
+        status = data.get("status") or "否"  # "状态展示"（2026-12-15 加的）：选"是"的参数在实时监控页按读数 0 / 1 画灯；没给按"否"存
+        if status not in _PARAM_CURVES:
+            raise rpc.invalid_params("状态展示必须是 是 / 否")
         return {
             "name": _text(data, "name"),
             "display": _text(data, "display"),
@@ -430,6 +454,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             "type": data.get("type"),
             "access": data.get("access"),
             "curve": curve,
+            "status": status,
             "unit": _text(data, "unit"),
             "decimals": int(data.get("decimals") or 0),
             "min": _number_or_text(data.get("min")),
@@ -849,16 +874,21 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         interval = _float(params, "interval_s", poller.snapshot()["interval_s"])
         if interval < _MIN_INTERVAL:
             raise rpc.invalid_params(f"interval_s 不能小于 {_MIN_INTERVAL}")
-        poller.configure(store.sample_params(device_id), store.get_slave_id(device_id),
+        poller.configure(store.poll_params(device_id), store.get_slave_id(device_id),
                          device_id, interval)
         return poller.snapshot()
 
     def poll_start(params: dict) -> dict:
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
-        result = poll_configure(params)
-        if not result["param_count"]:
+        # 先看有没有采样参数、再去动轮询：只有"状态展示"参数的设备采不了（界面也是空态，2026-12-15）；
+        # 先 poll_configure 再拒绝的话，正在跑的轮询已经被改成读这台设备了
+        device_id = params.get("device_id") or store.current_device_id
+        if not device_id:
+            raise rpc.RpcError("还没有设备，请先在设备管理里添加")
+        if not store.sample_params(device_id):
             raise rpc.RpcError("当前设备没有采样参数")
+        poll_configure(params)
         poller.start()
         return poller.snapshot()
 
@@ -903,7 +933,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             "历史数据保留天数": retention_days(),
             "历史库": history_summary({}),
             "串口": serial_state(),
-            "说明": "config/model_config.json 里有 API Key，没有打包进来。",
+            "说明": "config/model_config.json 里有 API Key，config/register_system.json 里有寄存器系统的密码，都没有打包进来。",
         }
         return maintenance.export_diagnostics(paths.app_root(), facts)
 
@@ -979,6 +1009,105 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
             raise rpc.RpcError("请先填写 Base URL、API Key 和模型，再测试连接")
         job_id = server.start_job(lambda: model_config.test_connection(base_url, api_key, model), tag="model.test")
         return {"job_id": job_id}
+
+    # ===== 从寄存器管理系统导入参数 =====
+    def _regmgr_settings() -> tuple[dict, regmgr.Client]:
+        """按保存的连接设置建一个客户端；还没有配置好就直接报错"""
+        config = regmgr.load_config()
+        if not regmgr.public(config)["configured"]:
+            raise rpc.RpcError("还没有填写寄存器管理系统的连接设置")
+        return config, regmgr.Client(config["server_url"], config["username"], config["password"])
+
+    def regmgr_config_get(_params: dict) -> dict:
+        """连接设置（密码是打码的）"""
+        return regmgr.public(regmgr.load_config())
+
+    def regmgr_config_save(params: dict) -> dict:
+        """保存寄存器管理系统的连接设置。密码留空表示不改（界面从来拿不到完整的密码）"""
+        server_url = _text(params, "server_url")
+        username = _text(params, "username")
+        password = _text(params, "password")
+        kept = regmgr.load_config().get("password") or ""
+        try:
+            regmgr.check(server_url, username, has_password=bool(password or kept))
+            regmgr.save_config(server_url, username, password or kept)
+        except (ValueError, regmgr.RegmgrError) as e:
+            raise rpc.RpcError(str(e)) from None
+        return regmgr.public(regmgr.load_config())
+
+    def regmgr_test(params: dict) -> dict:
+        """测试连接。带上表单里刚填的设置（密码留空用保存过的），都不给就用保存过的。
+        要联网，放到工作线程里做：这里只登记任务，结果走 job.done（tag 是 "regmgr.test"）"""
+        saved = regmgr.load_config()
+        server_url = _text(params, "server_url") or saved.get("server_url") or ""
+        username = _text(params, "username") or saved.get("username") or ""
+        password = _text(params, "password") or saved.get("password") or ""
+        if not (server_url and username and password):
+            raise rpc.RpcError("请先填写服务器地址、用户名和密码，再测试连接")
+        job_id = server.start_job(lambda: regmgr.test_connection(server_url, username, password), tag="regmgr.test")
+        return {"job_id": job_id}
+
+    def regmgr_products(_params: dict) -> dict:
+        """寄存器系统里的所有产品（要联网：任务 tag 是 "regmgr.products"）"""
+        _config, client = _regmgr_settings()
+        return {"job_id": server.start_job(lambda: {"products": regmgr.fetch_products(client)}, tag="regmgr.products")}
+
+    def regmgr_registers(params: dict) -> dict:
+        """某个产品名下启用的寄存器，每条带着对应出来的参数和能不能导入（要联网：任务 tag 是 "regmgr.registers"）"""
+        device_id = _required_id(params)
+        product_id = _text(params, "product_id")
+        if not product_id:
+            raise rpc.invalid_params("product_id 不能为空")
+        _config, client = _regmgr_settings()
+
+        def run() -> dict:
+            registers = regmgr.fetch_registers(client, product_id)
+            return {"items": regmgr.list_items(registers, list(store._cur_params(device_id)))}
+
+        return {"job_id": server.start_job(run, tag="regmgr.registers")}
+
+    def regmgr_import(params: dict) -> dict:
+        """把勾选的寄存器导入成这台设备的参数（要联网：任务 tag 是 "regmgr.import"）。
+        按产品重新取一遍寄存器（列清单之后那边可能改过），逐条校验（列清单之后这台设备上可能加过参数），
+        加不了的跳过并说清原因；校验全部做完才一起加进参数表、存一次盘，不会只写一半"""
+        device_id = _required_id(params)
+        product_id = _text(params, "product_id")
+        ids = params.get("register_ids")
+        if not product_id:
+            raise rpc.invalid_params("product_id 不能为空")
+        valid_ids = isinstance(ids, list) and bool(ids) and all(
+            not isinstance(i, bool) and isinstance(i, (int, str)) and str(i) != "" for i in ids)
+        if not valid_ids:
+            raise rpc.invalid_params("register_ids 必须是非空的列表")
+        _config, client = _regmgr_settings()
+
+        def run() -> dict:
+            chosen, missing = regmgr.picked(regmgr.fetch_registers(client, product_id), ids)
+            current = store._cur_params(device_id)
+            # 勾了但那边已经没有的（不在清单里出现过）放在跳过清单的最后；其余照地址次序
+            gone = [{"name": str(one), "reason": "这条寄存器在系统里已经不存在，或者被停用了"} for one in missing]
+            skipped: list[dict] = []
+            accepted: list[dict] = []
+            for register in chosen:
+                draft = regmgr.to_param(register)
+                reason = regmgr.problem(register, draft, current + accepted)
+                if reason is None:
+                    checked = store.validate_param(draft, device_id=device_id)
+                    reason = "；".join(checked["errors"].values()) if not checked["ok"] else None
+                if reason:
+                    skipped.append({"name": draft["name"] if draft else str(register.get("varName") or ""),
+                                    "reason": reason})
+                    continue
+                accepted.append(_clean_param(draft))
+            # 下面两行是这个任务里唯一改内存状态的地方。对话框开着的时候没有别的操作会改这台设备的参数表
+            # （对话框是模态的），不会和分发线程上的 param.* 撞上；以后要是加了会自己改参数表的东西，
+            # 得把这两行挪回分发线程（rpc.py 的线程模型）
+            if accepted:
+                current.extend(accepted)
+                store.save_params()
+            return {"added": [param["name"] for param in accepted], "skipped": skipped + gone}
+
+        return {"job_id": server.start_job(run, tag="regmgr.import")}
 
     # ===== AI 助手 =====
     assistant_lock = threading.Lock()
@@ -1068,6 +1197,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         "device.add": device_add,
         "device.update": device_update,
         "device.delete": device_delete,
+        "device.move": device_move,
         "param.list": param_list,
         "param.save": param_save,
         "param.delete": param_delete,
@@ -1112,6 +1242,12 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         "model.save": model_save,
         "model.delete": model_delete,
         "model.test": model_test,
+        "regmgr.config_get": regmgr_config_get,
+        "regmgr.config_save": regmgr_config_save,
+        "regmgr.test": regmgr_test,
+        "regmgr.products": regmgr_products,
+        "regmgr.registers": regmgr_registers,
+        "regmgr.import": regmgr_import,
         "assistant.state": assistant_state,
         "assistant.send": assistant_send,
         "assistant.clear": assistant_clear,

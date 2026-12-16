@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Key } from 'react'
 import { Button, Card, Form, Input, InputNumber, Select, Space, Table } from 'antd'
 import type { InputRef, TableProps } from 'antd'
-import { ArrowDown, ArrowUp, Inbox, Link, LinkOff, Pencil, Plus, Save, Trash2 } from '../components/icons'
+import { ArrowDown, ArrowUp, Download, Inbox, Link, LinkOff, Pencil, Plus, Save, Trash2 } from '../components/icons'
 import { api } from '../api'
 import type { ParamDef, ParamInput } from '../api'
 import { DeviceSelect } from '../components/DeviceSelect'
@@ -12,6 +12,7 @@ import { useStore } from '../lib/store'
 import { currentDevice, devices, setCurrentDevice } from '../state/devices'
 import { refreshOverview } from '../state/overview'
 import { ParamLinkDialog } from './ParamLinkDialog'
+import { RegmgrImportDialog } from './RegmgrImportDialog'
 import type { PageId } from './registry'
 
 /**
@@ -19,14 +20,17 @@ import type { PageId } from './registry'
  *
  * 内容的档次：
  *   一级  表单的"保存定义"——本页唯一的主操作
- *   二级  卡头的增删改、关联参数、上移下移、分类筛选、设备切换（这些按钮不置灰：没勾选就点了，提示先勾选）
+ *   二级  页头的"从寄存器管理系统导入"、卡头的增删改、关联参数、上移下移、分类筛选、设备切换（这些按钮不置灰：没勾选就点了，提示先勾选）
  *   三级  卡片标题旁的"已同步 / 未保存"
  * 校验做两遍：表单里先拦一遍（必填、格式），后台保存时再按"同一台设备内名称、地址唯一"查一遍，
  * 后台查出来的问题标回表单对应的字段上。
  *
  * 参数关联（2026-12-14）：新设备要用的参数在别的设备上已经配过时，用卡头的"关联参数"挑过来（设备一条参数都没有时列表里
  * 直接给入口）。关联 = 同一条定义：在任何一台设备上改了它，关联着的设备上那一份一起改；哪台要不一样就"解除关联"。
- * 表里关联着的参数名字后面带"关联 N 台"的标签，编辑它的表单里写明保存后哪几台一起改、右下角是"解除关联"。
+ * 勾一条点"编辑勾选"，表单里写明保存后哪几台一起改、右下角是"解除关联"。
+ *
+ * 从寄存器管理系统导入（2026-12-16）：参数在寄存器管理系统里已经录好时，用页头的"从寄存器管理系统导入"选产品、勾寄存器，
+ * 一次导成这台设备的参数（pages/RegmgrImportDialog.tsx）。导入之后两边不再联动。按钮在页头右边（卡头放不下）。
  */
 
 const CATEGORIES = ['采样参数', '配置参数']
@@ -44,6 +48,7 @@ const BLANK: ParamInput = {
   type: 'uint16',
   access: '只读',
   curve: '否',
+  status: '否',
   unit: '',
   decimals: 0,
   min: '',
@@ -81,6 +86,8 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
   const [picker, setPicker] = useState(false)
+  /** "从寄存器管理系统导入参数"的对话框开没开 */
+  const [importer, setImporter] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     if (!deviceId) {
@@ -138,7 +145,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   function editSelected(): void {
     const target = pick()
     if (!target) return
-    form.setFieldsValue(target)
+    form.setFieldsValue({ ...target, status: target.status ?? '否' })  // 旧版本的参数没有"状态展示"，按"否"带出来
     setOriginal(target.name)
     setDirty(false)
   }
@@ -257,6 +264,12 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     setPicker(true)
   }
 
+  /** 从寄存器管理系统导入：对着当前这台设备，所以得先有设备（页面标题下面选的那一个） */
+  function openImporter(): void {
+    if (!deviceId) return
+    setImporter(true)
+  }
+
   /** 关联成功之后：重新读一遍（表里多了几行，侧边栏的采样点数、设备表里的参数个数也跟着变） */
   async function reloadAll(): Promise<void> {
     setSelected([])
@@ -276,7 +289,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   }
 
   // 前九列定宽（和设计稿一样），说明占剩下的；参数名、地址、类型用等宽字。
-  // 参数名那一格在名字后面放"关联 N 台"的标签：外面这层只有 18 高、顶边对齐（行高不变），标签 22 高、上下各多出 2；
+  // 参数名那一格不带"关联 N 台"的标签了（2026-12-15 用户去掉的；要看一条参数关联着哪几台，勾上点"编辑勾选"）；
   // 名字太长时截断，停上去看全名
   const columns = useMemo<TableProps<ParamDef>['columns']>(
     () => [
@@ -286,12 +299,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         key: 'name',
         width: 176,
         ellipsis: { showTitle: false },
-        render: (name: string, row) => (
-          <span className="inline-flex h-[18px] max-w-full items-center gap-2 align-top">
-            <span className="min-w-0 truncate font-mono" title={name}>
-              {name}
-            </span>
-            {row.link_devices?.length ? <LinkedTag names={row.link_devices} /> : null}
+        render: (name: string) => (
+          <span className="font-mono" title={name}>
+            {name}
           </span>
         ),
       },
@@ -379,6 +389,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         title="参数配置"
         subtitle={deviceName ? `${deviceName} · Modbus RTU 参数定义` : 'Modbus RTU 参数定义'}
         actions={[
+          <Button key="import" icon={<Download />} onClick={openImporter}>
+            从寄存器管理系统导入
+          </Button>,
           <ControlLabel key="label">设备</ControlLabel>,
           <DeviceSelect
             key="select"
@@ -389,7 +402,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           />,
         ]}
       />
-      {/* 操作都在卡头右边（设计稿）：六个按钮、分类筛选（它的标签并进了下拉框） */}
+      {/* 操作都在卡头右边（设计稿）：六个按钮、分类筛选（它的标签并进了下拉框）。
+          "从寄存器管理系统导入"不在卡头里：卡头本来就快满了，1280 宽的窗口里再放一个这么长名字的按钮会把标题压住，
+          所以放在页头右边、设备下拉框的左边（2026-12-16） */}
       <Card
         size="small"
         title={
@@ -570,7 +585,12 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             <Form.Item name="curve" label="曲线展示">
               <Select options={['否', '是'].map((item) => ({ value: item }))} aria-label="曲线展示" />
             </Form.Item>
-            <Form.Item name="desc" label="说明">
+            {/* 状态展示（2026-12-15）：选"是"的参数在实时监控页的"状态监测"一栏按读数 0 / 1 画灯；和"曲线展示"互不影响 */}
+            <Form.Item name="status" label="状态展示">
+              <Select options={['否', '是'].map((item) => ({ value: item }))} aria-label="状态展示" />
+            </Form.Item>
+            {/* 说明独占第四行（设计稿） */}
+            <Form.Item name="desc" label="说明" className="col-span-4">
               <Input placeholder="可选" aria-label="说明" />
             </Form.Item>
           </div>
@@ -599,6 +619,14 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           deviceName={deviceName}
           onClose={() => setPicker(false)}
           onLinked={reloadAll}
+        />
+      )}
+      {importer && deviceId && (
+        <RegmgrImportDialog
+          deviceId={deviceId}
+          deviceName={deviceName}
+          onClose={() => setImporter(false)}
+          onImported={reloadAll}
         />
       )}
     </div>

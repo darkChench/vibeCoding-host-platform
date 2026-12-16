@@ -10,7 +10,7 @@ const fields = (items, labelW) => Row(items.map((it) => Col([it], { w: 'fill' })
 const text = (label, value, o = {}) => Field(label, Input(value || o.ph || '', Object.assign({ w: 'fill', placeholder: !value }, o)), { labelW: o.labelW || 96 });
 const choice = (label, value, o = {}) => Field(label, Select(value, Object.assign({ w: 'fill' }, o)), { labelW: o.labelW || 96 });
 
-/* ======== 09 历史数据 ======== */
+/* ======== 10 历史数据 ======== */
 
 // 图例和曲线：变送器 1 的 8 个采样点位全选时是 8 条（选了几个画几条，2026-12-03 用户定的）。数值和两根纵轴见 data.js：
 // 微水在右纵轴上、其余在左纵轴上，三种气体贴着底边（2026-12-04 用户定的）。颜色 8 个各不相同，和界面一样
@@ -61,7 +61,7 @@ function history() {
   ]);
 }
 
-/* ======== 10 系统设置 ======== */
+/* ======== 11 系统设置 ======== */
 
 function settings() {
   const info = (label, value, o) => InfoRow(label, value, Object.assign({ labelW: 88 }, o));
@@ -126,7 +126,7 @@ function settings() {
   ]);
 }
 
-/* ======== 11 AI 助手 ======== */
+/* ======== 12 AI 助手 ======== */
 
 function assistant() {
   const extra = [Button('清空对话', { kind: 'ghost', size: 'sm', icon: 'eraser', disabled: true })];
@@ -157,7 +157,7 @@ function assistant() {
   ]);
 }
 
-/* ======== 12 模型配置 ======== */
+/* ======== 13 模型配置 ======== */
 
 function modelConfig() {
   // 列表卡撑满(提供商多了自己滚动),新增表单贴在页面底部。密钥打码的写法照界面：四个点加后四位

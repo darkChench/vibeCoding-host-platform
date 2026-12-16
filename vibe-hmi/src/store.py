@@ -282,6 +282,14 @@ class Store:
         params = self._cur_params(device_id)
         return [p for p in params if p.get("category") == "采样参数"]
 
+    def poll_params(self, device_id: str = None) -> list[dict]:
+        """轮询要读的参数（实时监控页的数据来源）：采样参数，加上"状态展示"是"是"的参数（多半是配置参数；
+        实时监控页的"状态监测"一栏按它们的读数画灯，2026-12-15 加的）。按参数表里的次序，采样参数在前、其余的接在后面"""
+        params = self._cur_params(device_id)
+        out = [p for p in params if p.get("category") == "采样参数"]
+        out += [p for p in params if p.get("category") != "采样参数" and p.get("status") == "是"]
+        return out
+
     def filtered_params(self, device_id: str = None) -> list[dict]:
         """按当前筛选条件过滤后的参数列表"""
         params = self._cur_params(device_id)

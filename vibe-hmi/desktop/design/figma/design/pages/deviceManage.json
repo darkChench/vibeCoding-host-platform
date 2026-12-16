@@ -6,7 +6,7 @@
  "frames": [
   {
    "name": "02_设备管理",
-   "note": "上面是列表(勾一行点\"编辑勾选\"，勾几行点\"删除勾选\")，下面是新增表单。\"保存设备\"是这一页唯一的主操作。",
+   "note": "上面是列表(勾一行点\"编辑勾选\"，勾几行点\"删除勾选\"；勾一行点\"上移\"\"下移\"调顺序，到头了点只提示不动)，下面是新增表单。\"保存设备\"是这一页唯一的主操作。",
    "w": 1280,
    "h": 800,
    "layout": "none",
@@ -1099,6 +1099,64 @@
                    "style": "caption",
                    "weight": "bold",
                    "color": "color/danger"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/上移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowUp",
+                   "svg": "<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "上移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/下移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowDown",
+                   "svg": "<path d=\"M12 5v14\"/><path d=\"m19 12-7 7-7-7\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "下移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
                   }
                  ]
                 }
@@ -3115,6 +3173,64 @@
                    "style": "caption",
                    "weight": "bold",
                    "color": "color/danger"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/上移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowUp",
+                   "svg": "<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "上移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/下移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowDown",
+                   "svg": "<path d=\"M12 5v14\"/><path d=\"m19 12-7 7-7-7\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "下移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
                   }
                  ]
                 }
@@ -5162,6 +5278,64 @@
                    "style": "caption",
                    "weight": "bold",
                    "color": "color/danger"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/上移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowUp",
+                   "svg": "<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "上移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
+                  }
+                 ]
+                },
+                {
+                 "layout": "horizontal",
+                 "name": "按钮/下移",
+                 "h": 32,
+                 "padding": [
+                  0,
+                  12
+                 ],
+                 "gap": 6,
+                 "crossAlign": "center",
+                 "fill": null,
+                 "radius": "radius/sm",
+                 "children": [
+                  {
+                   "type": "icon",
+                   "name": "图标/arrowDown",
+                   "svg": "<path d=\"M12 5v14\"/><path d=\"m19 12-7 7-7-7\"/>",
+                   "size": 14,
+                   "color": "color/text/primary"
+                  },
+                  {
+                   "type": "text",
+                   "text": "下移",
+                   "style": "caption",
+                   "weight": "bold",
+                   "color": "color/text/primary"
                   }
                  ]
                 }

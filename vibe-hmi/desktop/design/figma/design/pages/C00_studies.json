@@ -5993,16 +5993,16 @@
   },
   {
    "name": "S00_组件",
-   "note": "按钮:一页只放一个 primary;工具行用 sm 小号。顶栏的图标按钮都是无边框的 36 见方(收起 / 展开菜单是主色图标,停上去浅灰底);通信格式是只读的值标签,连接状态是带圆点的标签,都和控件一样高。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。",
+   "note": "按钮:一页只放一个 primary;工具行用 sm 小号。顶栏的图标按钮都是无边框的 36 见方(收起 / 展开菜单是主色图标,停上去浅灰底);通信格式是只读的值标签,连接状态是带圆点的标签,都和控件一样高。标签:同色浅底 + 同色字。表格:表头浅底小字,行间细线。趋势图卡:每张图自己一根纵轴,卡头写当前值和量程;菜单一行 32;悬浮提示第一行是时刻。状态格(2026-12-15):实时监控页\"状态监测\"一栏的小格,228 × 72——灯 40 在左(外面一圈同色的光晕),右边是显示名和\"读数 + 时刻 / 状态\"一行;一行四个,和点位卡的四列对齐。",
    "w": 1280,
-   "h": 1348,
+   "h": 1492,
    "layout": "none",
    "fill": "color/bg",
    "children": [
     {
      "name": "内容",
      "w": 1280,
-     "h": 1348,
+     "h": 1492,
      "layout": "vertical",
      "fill": "color/bg",
      "padding": 24,
@@ -9109,6 +9109,453 @@
              "text": "采样 584 条、报警 2 条（含未确认 2 条）",
              "style": "body",
              "color": "color/text/secondary"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "layout": "vertical",
+       "name": "卡片/状态格",
+       "w": "fill",
+       "padding": [
+        14,
+        20,
+        20,
+        20
+       ],
+       "gap": 12,
+       "fill": "color/surface",
+       "stroke": "color/border",
+       "radius": "radius/md",
+       "children": [
+        {
+         "layout": "horizontal",
+         "name": "卡头",
+         "w": "fill",
+         "align": "spaceBetween",
+         "crossAlign": "center",
+         "children": [
+          {
+           "layout": "horizontal",
+           "name": "标题组",
+           "gap": 8,
+           "crossAlign": "center",
+           "children": [
+            {
+             "type": "text",
+             "text": "状态格",
+             "name": "标题",
+             "style": "body",
+             "weight": "bold"
+            },
+            {
+             "type": "text",
+             "text": "实时监控页的\"状态监测\"一栏:读数是 1 绿灯、是 0 红灯、不是 0 / 1 黄灯;没读到是红的叉圈,没采样是灰的虚线圈",
+             "style": "caption",
+             "color": "color/text/secondary"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "layout": "horizontal",
+         "name": "五种状态",
+         "w": "fill",
+         "gap": 8,
+         "align": "center",
+         "children": [
+          {
+           "layout": "horizontal",
+           "name": "状态格/预热成功",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/success",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/success",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/success"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "预热成功",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "1",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/success"
+                },
+                {
+                 "type": "text",
+                 "text": "14:32:05",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/传感器就绪",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/danger",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/danger",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/danger"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "传感器就绪",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "0",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/danger"
+                },
+                {
+                 "type": "text",
+                 "text": "14:32:05",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/加热器工作",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/warning",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/warning",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/warning"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "加热器工作",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "2",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/warning"
+                },
+                {
+                 "type": "text",
+                 "text": "读数不是 0 / 1",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/warning"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/风机运转",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "layout": "horizontal",
+             "name": "读取失败",
+             "w": 40,
+             "h": 40,
+             "align": "center",
+             "crossAlign": "center",
+             "children": [
+              {
+               "type": "icon",
+               "name": "图标/circleX",
+               "svg": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>",
+               "size": 28,
+               "color": "color/danger"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "风机运转",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "--",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "读取失败：超时",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/danger"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/恒温正常",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "layout": "horizontal",
+             "name": "未采样",
+             "w": 40,
+             "h": 40,
+             "align": "center",
+             "crossAlign": "center",
+             "children": [
+              {
+               "type": "icon",
+               "name": "图标/circleDashed",
+               "svg": "<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>",
+               "size": 28,
+               "color": "color/text/secondary"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "恒温正常",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "--",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "未采样",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
             }
            ]
           }
@@ -9126,14 +9573,14 @@
    "name": "S00_组件.对话框",
    "note": "对话框:遮罩 40%,宽 520(报文类 640;参数关联的挑选框 920,里面放一张可勾选的表),在整扇窗口(含侧栏、顶栏)里水平、垂直都居中,多高都居中;标题 18 粗带图标,按钮靠右,主操作在最右,按钮行左边可以有一句小字。",
    "w": 1280,
-   "h": 1348,
+   "h": 1492,
    "layout": "none",
    "fill": "color/bg",
    "children": [
     {
      "name": "内容",
      "w": 1280,
-     "h": 1348,
+     "h": 1492,
      "layout": "vertical",
      "fill": "color/bg",
      "padding": 24,
@@ -12246,6 +12693,453 @@
          ]
         }
        ]
+      },
+      {
+       "layout": "vertical",
+       "name": "卡片/状态格",
+       "w": "fill",
+       "padding": [
+        14,
+        20,
+        20,
+        20
+       ],
+       "gap": 12,
+       "fill": "color/surface",
+       "stroke": "color/border",
+       "radius": "radius/md",
+       "children": [
+        {
+         "layout": "horizontal",
+         "name": "卡头",
+         "w": "fill",
+         "align": "spaceBetween",
+         "crossAlign": "center",
+         "children": [
+          {
+           "layout": "horizontal",
+           "name": "标题组",
+           "gap": 8,
+           "crossAlign": "center",
+           "children": [
+            {
+             "type": "text",
+             "text": "状态格",
+             "name": "标题",
+             "style": "body",
+             "weight": "bold"
+            },
+            {
+             "type": "text",
+             "text": "实时监控页的\"状态监测\"一栏:读数是 1 绿灯、是 0 红灯、不是 0 / 1 黄灯;没读到是红的叉圈,没采样是灰的虚线圈",
+             "style": "caption",
+             "color": "color/text/secondary"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "layout": "horizontal",
+         "name": "五种状态",
+         "w": "fill",
+         "gap": 8,
+         "align": "center",
+         "children": [
+          {
+           "layout": "horizontal",
+           "name": "状态格/预热成功",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/success",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/success",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/success"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "预热成功",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "1",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/success"
+                },
+                {
+                 "type": "text",
+                 "text": "14:32:05",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/传感器就绪",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/danger",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/danger",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/danger"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "传感器就绪",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "0",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/danger"
+                },
+                {
+                 "type": "text",
+                 "text": "14:32:05",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/加热器工作",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "name": "灯/warning",
+             "layout": "none",
+             "w": 40,
+             "h": 40,
+             "children": [
+              {
+               "type": "rect",
+               "name": "光晕",
+               "x": 0,
+               "y": 0,
+               "w": 40,
+               "h": 40,
+               "radius": 20,
+               "fill": "color/warning",
+               "opacity": 0.2
+              },
+              {
+               "type": "rect",
+               "name": "灯芯",
+               "x": 10,
+               "y": 10,
+               "w": 20,
+               "h": 20,
+               "radius": 10,
+               "fill": "color/warning"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "加热器工作",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "2",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/warning"
+                },
+                {
+                 "type": "text",
+                 "text": "读数不是 0 / 1",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/warning"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/风机运转",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "layout": "horizontal",
+             "name": "读取失败",
+             "w": 40,
+             "h": 40,
+             "align": "center",
+             "crossAlign": "center",
+             "children": [
+              {
+               "type": "icon",
+               "name": "图标/circleX",
+               "svg": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m15 9-6 6\"/><path d=\"m9 9 6 6\"/>",
+               "size": 28,
+               "color": "color/danger"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "风机运转",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "--",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "读取失败：超时",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/danger"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "状态格/恒温正常",
+           "w": 228,
+           "h": 72,
+           "padding": [
+            0,
+            16
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": "color/surface",
+           "stroke": "color/border",
+           "radius": "radius/md",
+           "children": [
+            {
+             "layout": "horizontal",
+             "name": "未采样",
+             "w": 40,
+             "h": 40,
+             "align": "center",
+             "crossAlign": "center",
+             "children": [
+              {
+               "type": "icon",
+               "name": "图标/circleDashed",
+               "svg": "<path d=\"M10.1 2.182a10 10 0 0 1 3.8 0\"/><path d=\"M13.9 21.818a10 10 0 0 1-3.8 0\"/><path d=\"M17.609 3.721a10 10 0 0 1 2.69 2.7\"/><path d=\"M2.182 13.9a10 10 0 0 1 0-3.8\"/><path d=\"M20.279 17.609a10 10 0 0 1-2.7 2.69\"/><path d=\"M21.818 10.1a10 10 0 0 1 0 3.8\"/><path d=\"M3.721 6.391a10 10 0 0 1 2.7-2.69\"/><path d=\"M6.391 20.279a10 10 0 0 1-2.69-2.7\"/>",
+               "size": 28,
+               "color": "color/text/secondary"
+              }
+             ]
+            },
+            {
+             "layout": "vertical",
+             "name": "文字",
+             "w": "fill",
+             "children": [
+              {
+               "type": "text",
+               "text": "恒温正常",
+               "name": "名称",
+               "style": "body",
+               "weight": "bold"
+              },
+              {
+               "layout": "horizontal",
+               "name": "状态行",
+               "gap": 6,
+               "crossAlign": "center",
+               "children": [
+                {
+                 "type": "text",
+                 "text": "--",
+                 "name": "读数",
+                 "style": "body",
+                 "weight": "bold",
+                 "color": "color/text/primary"
+                },
+                {
+                 "type": "text",
+                 "text": "未采样",
+                 "name": "状态",
+                 "style": "caption",
+                 "color": "color/text/secondary"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
       }
      ],
      "x": 0,
@@ -12257,7 +13151,7 @@
      "x": 0,
      "y": 0,
      "w": 1280,
-     "h": 1348,
+     "h": 1492,
      "fill": "color/scrim",
      "opacity": 0.4
     },
@@ -12267,7 +13161,7 @@
      "x": 0,
      "y": 0,
      "w": 1280,
-     "h": 1348,
+     "h": 1492,
      "fill": null,
      "align": "center",
      "crossAlign": "center",

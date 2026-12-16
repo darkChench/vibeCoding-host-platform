@@ -1,5 +1,5 @@
 'use strict';
-// 页面规格 05–08:状态策略、参数配置、国网配置、报警记录。
+// 页面规格 05、06、08:状态策略、参数配置、报警记录。(国网配置 07 在 page-gw.js)
 const L = require('./lib');
 const { C, T, Icon, Row, Col, Tag, Button, Select, Input, Segmented, Field, InfoRow, Card, Table, MetricGrid, Page, Dialog } = L;
 const { PARAMS, ALARMS } = require('./data');
@@ -75,14 +75,13 @@ const paramTools = () => [
   Button('上移', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }), Button('下移', { kind: 'ghost', size: 'sm', icon: 'arrowDown' }),
   Select('全部分类', { w: 112, name: '分类筛选' }),
 ];
-// 参数表:参数名那一格要放得下"最长的名字 + 关联标签",比别的列宽;说明占剩下的
+// 参数表:参数名那一格比别的列宽(放得下用户配置里最长的名字,如 snpm602b_press);说明占剩下的。
+// 2026-12-15 起名字后面不再带"关联 N 台"的标签(用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选"),列宽没动
 const PARAM_COLUMNS = [
   { title: '参数名', w: 176, mono: true }, { title: '显示名', w: 110 }, { title: '地址', w: 76, mono: true }, { title: '分类', w: 84 },
   { title: '类型', w: 80, mono: true }, { title: '权限', w: 60 }, { title: '单位', w: 72 }, { title: '小数', w: 56, align: 'right' },
   { title: '范围', w: 130 }, { title: '说明' },
 ];
-// 关联着的参数,名字后面带一个标签:N 是和它用同一条定义的别的设备的台数
-const linked = (name, n) => Row([T(name, { style: 'caption', mono: true }), Tag('关联 ' + n + ' 台', 'primary')], { name: '参数名/' + name, gap: 8, crossAlign: 'center' });
 // 一条参数(data.js 里 PARAMS 那样的数组)变成表里的一行
 const paramRow = (p) => [p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]];
 // 变送器2(新加的那台)自己的三条(关联了 pressure、temperature、P20 之后再加的):1006 被 density 占着、SO2 和变送器1 的重名。
@@ -104,7 +103,7 @@ const OTHER = [
   ['scce_temp', 'scce温度', '1314', '采样参数', 'float32', '只读', '℃', '2', '', ''],
 ];
 // 变送器2 关联之后表里的六行:前三条是从变送器1 关联来的
-const ROWS2 = [0, 1, 2].map((i) => { const r = paramRow(PARAMS[i]); r[0] = linked(PARAMS[i][0], 1); return r; }).concat(OWN2.map(paramRow));
+const ROWS2 = PARAMS.slice(0, 3).map(paramRow).concat(OWN2.map(paramRow));
 
 const listCard = (rows, o = {}) => Card({
   title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'), extra: paramTools(),
@@ -118,13 +117,16 @@ const filled = (value) => Input(value, { w: 'fill' });
 const blankRows = [
   formRow([['参数名', ph('如：temperature')], ['显示名', ph('如：温度')], ['Modbus 地址', ph('0x0000 或 4096')], ['参数分类', pick('采样参数')]]),
   formRow([['数据类型', pick('uint16')], ['访问权限', pick('只读')], ['单位', ph('如：℃')], ['小数位数', ph('0')]]),
-  formRow([['最小值', ph('可不填')], ['最大值', ph('可不填')], ['曲线展示', pick('否')], ['说明', ph('可选')]]),
+  // 第三行右边两个是"画在哪":曲线展示(实时监控的趋势区)、状态展示(实时监控页"状态监测"一栏的红灯 / 绿灯,2026-12-15 加的);说明独占第四行
+  formRow([['最小值', ph('可不填')], ['最大值', ph('可不填')], ['曲线展示', pick('否')], ['状态展示', pick('否')]]),
+  formRow([['说明', ph('可选')]]),
 ];
 // 编辑 pressure(从变送器1 关联来的那一条)时表单里的值
 const editRows = [
   formRow([['参数名', Input('pressure', { w: 'fill', mono: true })], ['显示名', filled('压力')], ['Modbus 地址', Input('1000', { w: 'fill', mono: true })], ['参数分类', pick('采样参数')]]),
   formRow([['数据类型', pick('float32')], ['访问权限', pick('只读')], ['单位', filled('MPa')], ['小数位数', filled('4')]]),
-  formRow([['最小值', filled('-1.0')], ['最大值', filled('1.0')], ['曲线展示', pick('是')], ['说明', ph('可选')]]),
+  formRow([['最小值', filled('-1.0')], ['最大值', filled('1.0')], ['曲线展示', pick('是')], ['状态展示', pick('否')]]),
+  formRow([['说明', ph('可选')]]),
 ];
 const formCard = (o = {}) => Card({
   title: o.title || '新增参数', tag: o.tags ? Row(o.tags, { name: '标签', gap: 8 }) : Tag('表单'), subtitle: o.subtitle, gap: 12,
@@ -200,10 +202,10 @@ const EMPTY_BODY = [listCard([], { empty: true }), formCard()];
 function params() {
   return spec('P06_params', '06 参数配置', [
     paramsPage({
-      name: '06_参数配置', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义',
-      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了"关联参数"(从别的设备把已有的参数关联过来，见后面四帧);关联着的参数名字后面带"关联 N 台"(N 是别的设备的台数)，前三条就是和变送器2 关联着的。分类筛选的标签并进了下拉框。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。',
+      name: '06_参数配置', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了"关联参数"(从别的设备把已有的参数关联过来，见后面四帧);表里不带"关联 N 台"的标签(2026-12-15 用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选")。表单第三行多了"状态展示"(2026-12-15 新加,默认"否"):选"是"的参数在实时监控页的"状态监测"一栏里按读数 0 / 1 画成红灯 / 绿灯;"说明"挪到第四行、独占一行。分类筛选的标签并进了下拉框。这一帧画的是实时监控开着采样时切过来的样子:导航栏"实时监控"是绿色的"采集中"——2026-12-15 起离开实时监控采样不再停。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。',
       body: [
-        listCard(PARAMS.map((p, i) => { const r = paramRow(p); if (i < 3) r[0] = linked(p[0], 1); return r; }), { checked: [0] }),
+        listCard(PARAMS.map(paramRow), { checked: [0] }),
         formCard(),
       ],
     }),
@@ -229,12 +231,12 @@ function params() {
     }),
     linkedPage({
       name: '06_参数配置.关联之后',
-      note: '关联之后:变送器2 的表里，关联来的三条名字后面带"关联 1 台"。勾一条点"编辑勾选":表单标题旁写明保存后哪几台一起改，右下角的"解除关联"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。',
+      note: '关联之后:变送器2 的表里，前三条是从变送器1 关联来的(表里不带标签;"关联 1 台"只在编辑关联着的参数时出现在表单标题旁,2026-12-15 起表里不标了)。勾一条点"编辑勾选":表单标题旁写明保存后哪几台一起改，右下角的"解除关联"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。',
     }),
   ]);
 }
 
-/* ======== 08 报警记录 ======== */
+/* ======== 09 报警记录 ======== */
 
 function alarms() {
   const sm = (name, kind, icon) => Button(name, { kind, size: 'sm', icon });

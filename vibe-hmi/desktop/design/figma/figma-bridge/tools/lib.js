@@ -80,6 +80,8 @@ const ICON = {
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
   skipForward: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>',
+  // 状态监测(2026-12-15):还没读到数时的虚线圈(国网页的传感器状态没读时用的也是它)
+  circleDashed: '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
 };
 
 /* ---------------- 基础 ---------------- */
@@ -104,7 +106,7 @@ function Icon(name, size, color) {
 
 function Box(layout, children, o = {}) {
   const n = { layout };
-  for (const k of ['name', 'w', 'h', 'padding', 'gap', 'align', 'crossAlign', 'fill', 'stroke', 'strokeWeight', 'strokeSides', 'radius', 'opacity', 'clip', 'x', 'y', 'grow', 'scroll', 'note', 'onClick']) {
+  for (const k of ['name', 'w', 'h', 'padding', 'gap', 'align', 'crossAlign', 'fill', 'stroke', 'strokeWeight', 'strokeSides', 'radius', 'opacity', 'clip', 'x', 'y', 'grow', 'scroll', 'overflow', 'note', 'onClick']) {
     if (o[k] !== undefined) n[k] = o[k];
   }
   n.children = (children || []).filter(Boolean);
@@ -156,10 +158,11 @@ function IconButton(icon, o = {}) {
   });
 }
 
-/** 下拉框(画的是收起的样子) */
+/** 下拉框(画的是收起的样子)。overflow: 预演按字宽估算说放不下时标成有意的(它把英文字母估得比 Noto Sans SC 宽;只给预演看) */
 function Select(value, o = {}) {
   return Row([T(value, { style: 'body', color: o.placeholder ? C.sub : C.text, grow: 1 }), Icon('chevronDown', 16)], {
     name: o.name || '下拉/' + value, w: o.grow ? undefined : (o.w || 160), grow: o.grow, h: o.h || 36, padding: [0, 12], gap: 8, crossAlign: 'center', radius: 'radius/sm',
+    ...(o.overflow ? { overflow: true } : {}),
     fill: C.surface, stroke: o.stroke || C.border,
   });
 }
@@ -249,7 +252,8 @@ function Card(o = {}) {
   const kids = [];
   if (o.title || o.extra) {
     kids.push(Row([
-      Row([o.title ? T(o.title, { bold: true, name: '标题' }) : null, o.tag || null, o.subtitle ? T(o.subtitle, { style: 'caption', color: C.sub }) : null], { name: '标题组', gap: 8, crossAlign: 'center' }),
+      // after:标题组里标签后面再塞几个节点(状态监测那一栏的汇总,2026-12-15 加的)
+      Row([o.title ? T(o.title, { bold: true, name: '标题' }) : null, o.tag || null].concat(o.after || []).concat([o.subtitle ? T(o.subtitle, { style: 'caption', color: C.sub }) : null]), { name: '标题组', gap: 8, crossAlign: 'center' }),
       o.extra && o.extra.length ? Row(o.extra, { name: '操作', gap: 8, crossAlign: 'center' }) : null,
     ], { name: '卡头', w: 'fill', align: 'spaceBetween', crossAlign: 'center' }));
   }
@@ -337,6 +341,44 @@ function MetricGrid(list, cols = 4) {
   const rows = [];
   for (let i = 0; i < list.length; i += cols) rows.push(Row(list.slice(i, i + cols), { name: '读数行', w: 'fill', gap: 12 }));
   return Col(rows, { name: '读数网格', w: 'fill', gap: 12 });
+}
+
+/**
+ * 状态灯(实时监控页的"状态监测"一栏,2026-12-15):同色的灯芯 + 外面一圈同色的光晕(20% 的不透明度)。tone: success(读数是 1,绿灯)/ danger(读数是 0,红灯)/ warning(读数不是 0 / 1,黄灯)。
+ * 外圈 40、灯芯 20;这一层不做自动布局,灯芯用绝对坐标摆在正中(界面里是两层圆叠在一起)
+ */
+function Lamp(tone, o = {}) {
+  const size = o.size || 40;
+  const core = Math.round(size / 2);
+  return { name: '灯/' + tone, layout: 'none', w: size, h: size, children: [
+    { type: 'rect', name: '光晕', x: 0, y: 0, w: size, h: size, radius: size / 2, fill: TONE[tone].color, opacity: 0.2 },
+    { type: 'rect', name: '灯芯', x: (size - core) / 2, y: (size - core) / 2, w: core, h: core, radius: core / 2, fill: TONE[tone].color },
+  ] };
+}
+
+/**
+ * 状态格(实时监控页的"状态监测"一栏,2026-12-15):灯在左,右边是参数的显示名和一行"读数 + 时刻 / 状态"。state:
+ *   on 读数是 1(绿灯)/ off 读数是 0(红灯)/ odd 读数不是 0 / 1(黄灯,读数照实写)/ fail 这一轮没读到(红的叉圈)/ idle 还没开始采样(灰的虚线圈)。
+ * 读数用和灯同一个颜色的字再写一遍(颜色永远配文字)。
+ * 高 72(名字 22 + 状态行 22),宽默认 fill:内容区里一行四个、间隔 12,和上面实时点位卡的四列是同一种排法(读数格也是 fill),
+ * 两张卡的竖边线才落在同一列上(第一版写死 228 居中,导出图里比读数格偏左 1 像素);样张里一排五个的那种自己传 w
+ */
+function StatusTile(o) {
+  const tone = { on: 'success', off: 'danger', odd: 'warning' }[o.state];
+  const fail = o.state === 'fail';
+  const valueColor = tone ? TONE[tone].color : C.text;
+  const lamp = tone ? Lamp(tone) : Row([Icon(fail ? 'circleX' : 'circleDashed', 28, fail ? C.danger : C.sub)], { name: fail ? '读取失败' : '未采样', w: 40, h: 40, align: 'center', crossAlign: 'center' });
+  const status = tone
+    ? (o.state === 'odd' ? T('读数不是 0 / 1', { style: 'caption', color: C.warning, name: '状态' }) : T(o.at || '', { style: 'caption', color: C.sub, name: '状态' }))
+    : fail ? T(o.error || '读取失败：无数据', { style: 'caption', color: C.danger, name: '状态' })
+    : T('未采样', { style: 'caption', color: C.sub, name: '状态' });
+  return Row([
+    lamp,
+    Col([
+      T(o.label, { bold: true, name: '名称' }),
+      Row([T(tone ? o.value : '--', { bold: true, color: valueColor, name: '读数' }), status], { name: '状态行', gap: 6, crossAlign: 'center' }),
+    ], { name: '文字', w: 'fill' }),
+  ], { name: '状态格/' + o.label, w: o.w || 'fill', h: 72, padding: [0, 16], gap: 12, crossAlign: 'center', fill: C.surface, stroke: C.border, radius: 'radius/md' });
 }
 
 /* ---------------- 图表 ---------------- */
@@ -496,6 +538,8 @@ const TAGS = {
   alarms: { text: '2', tone: 'warning' },
   modelConfig: { text: '已配置', tone: 'success' },
 };
+/** 采样在后台继续跑的时候(2026-12-15 用户定的:离开实时监控不再停采样),侧栏"实时监控"那一项的"N 点"换成绿色的"采集中" */
+const TAGS_SAMPLING = Object.assign({}, TAGS, { monitor: { text: '采集中', tone: 'success' } });
 
 // 侧栏左上角原来有一个品牌图标（主色圆角方块里一道脉冲波，是动态图标）。2026-12-03 用户说它不好看、删掉：
 // 品牌那一块只剩产品名和副标题（Logo、波形函数和 S00_动态图标 那一帧一起删了）。
@@ -581,25 +625,34 @@ function TopBar(o = {}) {
 }
 
 /**
- * 一页:侧栏 + 主区(顶栏、页头、内容)。根画板不做自动布局,这样状态帧可以在上面盖遮罩和对话框。
- * body 里的卡片从上往下排;高度超出 800 的部分在 Figma 里被裁掉(对应真实界面里的滚动)。
+ * 一页:侧栏 + 顶栏、页头、内容。根画板不做自动布局,这样状态帧可以在上面盖遮罩和对话框。
+ * body 里的卡片从上往下排;默认页头和卡片在同一个滚动容器里(卡片写 h: 'fill' 撑满,一般滚不动),
+ * 高度超出 800 的部分在 Figma 里被裁掉(对应真实界面里的滚动)。
+ * fixedHead(实时监控页,2026-12-15 起这样):页头固定,卡片放在下面的"内容视口"里整页上下滚动。
+ * Figma 里画不出真滚动:视口是一个不做自动布局、会裁切的画框,里面那一列的 y 写成负的 scrollTop(滚上去多少,调用方算好传进来;
+ * 内容视口 654 高,滚到底 = 内容总高 − 654)。里面那一列要写死宽度(主区宽 − 48)、高度写 hug:视口不做自动布局,
+ * fill 传不进去、也没人替它算高度(不写 hug 的话停在默认的 100 高,内容被裁掉——预演会报"主轴放不下")。
  * collapsed 画侧栏收起的样子;onToggleMenu 是顶栏那个按钮点了以后跳去的画板名。
  */
 function Page(o) {
   const shell = { collapsed: !!o.collapsed, onToggle: o.onToggleMenu };
+  const body = [].concat(o.body || []).filter(Boolean);
+  // 没有右侧控件就不放这一行:空的画框会停在默认的 100 高,页头就被撑高 54(串口页上方那块留白是这么来的)
+  const head = Row([
+    Col([T(o.title, { style: 'title', name: '页标题' }), o.subtitle ? T(o.subtitle, { style: 'caption', color: C.sub }) : null], { name: '标题组', gap: 2 }),
+    o.actions && o.actions.length ? Row(o.actions, { name: '页操作', gap: 8, crossAlign: 'center' }) : null,
+  ], { name: '页头', w: 'fill', align: 'spaceBetween', crossAlign: 'center' });
+  const inner = o.collapsed ? 1168 : 992;
+  const content = o.fixedHead
+    ? Col([head, { name: '内容视口', layout: 'none', w: 'fill', h: 'fill', children: [Col(body, { name: '滚动的内容', x: 0, y: -(o.scrollTop || 0), w: inner, h: 'hug', padding: [0, 0, 16, 0], gap: 16 })] }],
+      { name: '内容', w: 'fill', h: 'fill', padding: [4, 24, 16, 24], gap: 16 })
+    : Col([head].concat(body), { name: '内容', w: 'fill', h: 'fill', padding: [4, 24, 16, 24], gap: 16, scroll: true });
   return {
     name: o.name, note: o.note, w: 1280, h: 800, layout: 'none', fill: C.bg,
     children: [
       Row([Sidebar({ active: o.active, connected: o.connected, tags: o.tags, collapsed: shell.collapsed }), Col([
         TopBar(Object.assign({ connected: o.connected, hasPort: o.hasPort, baud: o.baud }, shell)),
-        Col([
-          Row([
-            Col([T(o.title, { style: 'title', name: '页标题' }), o.subtitle ? T(o.subtitle, { style: 'caption', color: C.sub }) : null], { name: '标题组', gap: 2 }),
-            // 没有右侧控件就不放这一行:空的画框会停在默认的 100 高,页头就被撑高 54(串口页上方那块留白是这么来的)
-            o.actions && o.actions.length ? Row(o.actions, { name: '页操作', gap: 8, crossAlign: 'center' }) : null,
-          ], { name: '页头', w: 'fill', align: 'spaceBetween', crossAlign: 'center' }),
-          ...[].concat(o.body || []).filter(Boolean),
-        ], { name: '内容', w: 'fill', h: 'fill', padding: [4, 24, 16, 24], gap: 16, scroll: true }),
+        content,
       ], { name: '主区', w: 'fill', h: 'fill' })], { name: '页面', x: 0, y: 0, w: 1280, h: 800 }),
       ...[].concat(o.overlay || []).filter(Boolean),
     ],
@@ -651,5 +704,5 @@ function toPoints(values, box, lo, hi) {
 
 module.exports = {
   C, TONE, CHART, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, ValueLabel, ConnStatus, Switch, Checkbox, Segmented, Field, InfoRow, Log, Empty,
-  Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, PRODUCT_NAME, WORKSPACE_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
+  Card, Table, Kpi, Metric, MetricGrid, Lamp, StatusTile, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, TAGS_SAMPLING, PRODUCT_NAME, WORKSPACE_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
 };
