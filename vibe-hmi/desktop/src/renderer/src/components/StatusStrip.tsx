@@ -2,15 +2,15 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Card, Space } from 'antd'
 import type { ParamDef } from '../api'
 import type { Reading } from '../state/monitor'
-import { ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleX, TriangleAlert } from './icons'
+import { ChevronDown, ChevronUp, CircleDashed, CircleX } from './icons'
 import { IconButton, StatusTag } from './ui'
 
 /**
  * 状态监测（实时监控页里的一栏，2026-12-15 用户提的）：参数配置里"状态展示"选了"是"的参数，每个一格，按读数画灯——
  * 是 1 绿灯、是 0 红灯；读数不是 0 / 1（比如 2，或者设备回的 NaN）是黄灯、读数照实写，不算读取失败（用户定的）。
  * 读数用和灯同一个颜色的字再写一遍（颜色永远配文字）。
- * 卡头 = 标题 + 采集中 / 未采样 + 一句汇总（有红灯是红的、列出是哪几个；有没读到或读数不是 0 / 1 但没有红灯是黄的；
- * 全是 1 是绿的勾；还没采样是灰的虚线圈）+ 收起。数据就是实时监控那一次采样，这一栏不另外读串口
+ * 卡头 = 标题 + 采集中 / 未采样 + 收起（2026-12-16 用户去掉了原来跟在后面的那一句汇总和红灯名单：有没有红灯看下面的格子）。
+ * 数据就是实时监控那一次采样，这一栏不另外读串口
  */
 
 /** 一格现在的样子：读到了是灯的颜色（on 是 1 / off 是 0 / odd 不是 0 / 1），没读到是红的叉圈，还没读到过是灰的虚线圈 */
@@ -45,57 +45,19 @@ export function StatusStrip({
   onToggle: () => void
 }) {
   const tiles = params.map((param) => ({ param, state: tileState(latest[param.name], lastTick) }))
-  const total = tiles.length
-  const red = tiles.filter((tile) => tile.state.kind === 'off')
-  const failed = tiles.filter((tile) => tile.state.kind === 'fail').length
-  const odd = tiles.filter((tile) => tile.state.kind === 'odd').length
-  const redNames = red.map((tile) => tile.param.display || tile.param.name).join('、')
-  // 汇总红色优先：有红灯就只说红灯；没有红灯才说没读到、读数不对
-  const wrong = [failed ? `${failed} 个读取失败` : '', odd ? `${odd} 个读数不是 0 / 1` : ''].filter(Boolean).join('、')
-  let summary: ReactNode
-  if (total > 0 && tiles.every((tile) => tile.state.kind === 'idle')) {
-    summary = (
-      <>
-        <CircleDashed size={16} className="shrink-0 text-fg-secondary" />
-        <span className="text-fg-secondary">{total} 个状态参数还没有采样</span>
-      </>
-    )
-  } else if (red.length) {
-    summary = (
-      <>
-        <CircleX size={16} className="shrink-0" style={{ color: LAMP.off }} />
-        <span className="shrink-0" style={{ color: LAMP.off }}>
-          {total} 个状态参数里 {red.length} 个是 0（红灯）
-        </span>
-        <StatusTag tone="danger" className="status-names" title={redNames}>
-          {redNames}
-        </StatusTag>
-      </>
-    )
-  } else if (wrong) {
-    summary = (
-      <>
-        <TriangleAlert size={16} className="shrink-0" style={{ color: LAMP.odd }} />
-        <span className="shrink-0" style={{ color: LAMP.odd }}>
-          {total} 个状态参数里 {wrong}
-        </span>
-      </>
-    )
-  } else {
-    summary = (
-      <>
-        <CircleCheck size={16} className="shrink-0" style={{ color: LAMP.on }} />
-        <span className="shrink-0">{total} 个状态参数都是 1（绿灯）</span>
-      </>
-    )
-  }
 
   return (
     <Card
       size="small"
       className={collapsed ? 'status-card is-collapsed' : 'status-card'}
       data-testid="status-strip"
-      title={<Space size={8}>状态监测<StatusTag tone={running ? 'ok' : 'muted'}>{running ? '采集中' : '未采样'}</StatusTag>{summary}</Space>}
+      title={
+        <Space size={8}>
+          状态监测
+          <StatusTag tone={running ? 'ok' : 'muted'}>{running ? '采集中' : '未采样'}</StatusTag>
+        </Space>
+      }
+
       extra={
         <IconButton
           label={collapsed ? '展开状态监测' : '收起状态监测'}

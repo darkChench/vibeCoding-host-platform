@@ -5,7 +5,7 @@
 //   --section 名 里的 {浅色}/{深色} 会按主题替换
 'use strict';
 
-const { readTokens, readPage, makePayload } = require('./payload');
+const { readTokens, themeOpts, readPage, makePayload } = require('./payload');
 const { createMock, analyzeFrame, analyzeCanvas, printCanvas, printTree, intrinsic } = require('./mock-figma');
 
 function arg(name, fallback) {
@@ -30,10 +30,11 @@ async function main() {
   let warns = 0;
 
   for (const theme of themes) {
-    const section = typeof sectionName === 'string' ? sectionName.replace('{浅色}', theme === 'dark' ? '深色' : '浅色') : sectionName;
+    const LABEL = { light: '浅色', dark: '深色', industrialLight: '工业浅色', industrial: '工业深色' };
+    const section = typeof sectionName === 'string' ? sectionName.replace('{浅色}', LABEL[theme] || theme) : sectionName;
     for (const specPath of positional) {
       const spec = readPage(specPath);
-      const code = makePayload(spec, readTokens(), { theme, section });
+      const code = makePayload(spec, readTokens(theme), Object.assign({ theme, section }, themeOpts(theme)));
       const run = new Function('figma', 'return (async function () {\n' + code + '\n})();');
       const result = await run(mock.figma);
       console.log('\n======== ' + specPath + '   主题 ' + theme + (section ? '   分区 ' + section : '') + '   代码 ' + code.length + ' 字符 ========');

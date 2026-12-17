@@ -221,9 +221,31 @@ export function formatRange(range: AxisRange): string {
   return `${text(range.min)} ~ ${text(range.max)}`
 }
 
-/** 缩放时窗口能有多长：最短 max(10 秒, 5 × 采样间隔)，最长是档位时长的两倍（界面里留着的数据范围） */
+/**
+ * 缩放时窗口能有多长：最短 max(10 秒, 5 × 通讯间隔)，最长是档位时长的两倍（界面里留着的数据范围）。
+ * 通讯间隔比档位还长时（比如 15 分钟读一轮、看 1 分钟），最短的那个值不能超过最长
+ */
 export function spanLimits(tierSeconds: number, intervalSeconds: number): { min: number; max: number } {
-  return { min: Math.max(10, 5 * intervalSeconds) * 1000, max: tierSeconds * 2 * 1000 }
+  const max = tierSeconds * 2 * 1000
+  return { min: Math.min(max, Math.max(10, 5 * intervalSeconds) * 1000), max }
+}
+
+/**
+ * 点太多了就抽稀（通讯间隔和时间范围拆开之后，1 秒读一轮、看 1 天是 86,400 个点；每条曲线最多留 4000 个）。
+ * 相邻两个点一组：两个一样只留前一个，不一样两个都留——峰和谷都在，一般能去掉一半。
+ * 一上一下来回跳的数据这样去不掉多少，这时改成隔一个留一个（最后一个一定留），保证至少去掉四成
+ */
+export function thinPoints(points: [number, number][]): [number, number][] {
+  const kept: [number, number][] = []
+  for (let index = 0; index + 1 < points.length; index += 2) {
+    const first = points[index]
+    const second = points[index + 1]
+    if (first[1] === second[1]) kept.push(first)
+    else kept.push(first, second)
+  }
+  if (points.length % 2 === 1) kept.push(points[points.length - 1])
+  if (kept.length <= points.length * 0.6) return kept
+  return points.filter((_, index) => index % 2 === 0 || index === points.length - 1)
 }
 
 function clamp(value: number, low: number, high: number): number {

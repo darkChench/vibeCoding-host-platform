@@ -1,4 +1,4 @@
-import { useState, type Key } from 'react'
+import { useMemo, useRef, useState, type Key } from 'react'
 import { Button, Card, Form, Input, InputNumber, Space, Table } from 'antd'
 import type { TableProps } from 'antd'
 import { ArrowDown, ArrowUp, Pencil, Save, Trash2 } from '../components/icons'
@@ -10,6 +10,8 @@ import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
 import { devices, refreshDevices } from '../state/devices'
 import { refreshOverview } from '../state/overview'
+import { TablePagination, useCopyCell, usePagedRows, useResizableColumns } from '../components/tableSettings'
+import type { ColumnBox } from '../components/tableColumns'
 
 /**
  * 设备管理页：上面是设备列表（撑满，设备多了在卡片里滚动），下面是新增 / 编辑设备的表单。
@@ -20,7 +22,21 @@ import { refreshOverview } from '../state/overview'
  * 勾选一行再点"编辑勾选"，这一台就填进下面的表单；保存后表单清空，回到新增。
  * 勾选一行点"上移""下移"和相邻的一台换位置（2026-12-16 加的，和参数配置页一样）：设备的次序是各页设备下拉框、
  * 总览设备列表共用的那一份，换完各处都跟着变。
+ * 表格 2026-12-16 起分页（每页 10 / 20 / 30 / 100 条，默认 10，记在本机；分页条在滚动区的外面）、列宽能拖、双击一格复制
+ * （components/tableSettings.tsx）。新增之后翻到新加的那一台所在的一页；上移 / 下移跨页时跟着那一台走
  */
+/**
+ * 每一列的宽度规矩（和表格的列按 key 对应）：前四列定宽，描述占剩下的。
+ * min 是再挤也不能比它窄的宽度——把某一列拖宽、放不下时别的列按比例让，让到这里为止
+ */
+const COLUMN_BOXES: ColumnBox[] = [
+  { key: 'name', base: 240, min: 140 },
+  { key: 'slave_id', base: 110, min: 80 },
+  { key: 'param_count', base: 110, min: 80 },
+  { key: 'location', base: 150, min: 96 },
+  { key: 'desc', base: 200, min: 100, flex: true }
+]
+
 export function DeviceManagePage() {
   const { message, confirm } = useFeedback()
   const list = useStore(devices)
@@ -30,6 +46,8 @@ export function DeviceManagePage() {
   const [editing, setEditing] = useState<DeviceSummary | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  /** 表格分页（每页几条记在本机） */
+  const paging = usePagedRows('devices', list)
 
   function resetForm(): void {
     form.resetFields()
@@ -64,8 +82,10 @@ export function DeviceManagePage() {
     }
     try {
       await api.device.move({ device_id: target.id, direction })
-      // 勾选留着（按 id 认行，换了位置还在这一台上）；总览的设备表每次进页面重读，这里不用另外刷新
-      await refreshDevices()
+      // 勾选留着（按 id 认行，换了位置还在这一台上）；总览的设备表每次进页面重读，这里不用另外刷新。
+      // 换到了相邻的一页时跟着这一台走（留在这一页就看不见它了）
+      const latest = await refreshDevices()
+      paging.showRow(latest.findIndex((device) => device.id === target.id))
     } catch (error) {
       message.error(`移动失败：${errorText(error)}`)
     }
@@ -103,10 +123,13 @@ export function DeviceManagePage() {
   async function save(values: DeviceFields): Promise<void> {
     setSaving(true)
     try {
+      const added = editing ? null : await api.device.add(values)
       if (editing) await api.device.update(editing.id, values)
-      else await api.device.add(values)
       message.success(editing ? '已保存修改' : `已添加设备「${values.name}」`)
       resetForm()
+      // 新加的那一台排在最后：翻到它所在的那一页，让它看得见
+      const latest = await refreshDevices()
+      if (added) paging.showRow(latest.findIndex((device) => device.id === added.id))
       await refreshOverview()
     } catch (error) {
       message.error(`保存失败：${errorText(error)}`)
@@ -115,14 +138,21 @@ export function DeviceManagePage() {
     }
   }
 
-  const columns: TableProps<DeviceSummary>['columns'] = [
-    // 和总览的设备表是同一组列（少了"状态"）
-    { title: '设备名称', dataIndex: 'name', key: 'name', width: 240, ellipsis: true },
-    { title: '从站地址', dataIndex: 'slave_id', key: 'slave_id', align: 'right', width: 110 },
-    { title: '参数数量', dataIndex: 'param_count', key: 'param_count', align: 'right', width: 110 },
-    { title: '设备位置', dataIndex: 'location', key: 'location', width: 150, ellipsis: true, render: (value: string) => value || '—' },
-    { title: '描述', dataIndex: 'desc', key: 'desc', ellipsis: true, render: (value: string) => value || '—' }
-  ]
+  // 和总览的设备表是同一组列（少了"状态"）。宽度只是默认值：表头能拖（宽度规矩见 COLUMN_BOXES）
+  const columns = useMemo<TableProps<DeviceSummary>['columns']>(
+    () => [
+      { title: '设备名称', dataIndex: 'name', key: 'name', width: 240, ellipsis: true },
+      { title: '从站地址', dataIndex: 'slave_id', key: 'slave_id', align: 'right', width: 110 },
+      { title: '参数数量', dataIndex: 'param_count', key: 'param_count', align: 'right', width: 110 },
+      { title: '设备位置', dataIndex: 'location', key: 'location', width: 150, ellipsis: true, render: (value: string) => value || '—' },
+      { title: '描述', dataIndex: 'desc', key: 'desc', ellipsis: true, render: (value: string) => value || '—' }
+    ],
+    []
+  )
+  // 列宽能拖（拖过的记在本机）、双击一格复制；tableBox 量表格有多宽
+  const tableBox = useRef<HTMLDivElement>(null)
+  const { columns: sizedColumns, scrollX } = useResizableColumns('devices', columns, COLUMN_BOXES, tableBox, 44)
+  const copyCell = useCopyCell()
 
   return (
     <div className="page h-full">
@@ -154,18 +184,36 @@ export function DeviceManagePage() {
           </Space>
         }
       >
-        {/* 设备多了在卡片里滚动，表头用组件库的 sticky 贴在卡片顶上 */}
+        {/* 设备多了在卡片里滚动，表头用组件库的 sticky 贴在卡片顶上；分页条在滚动区的外面，始终看得见 */}
         <div className="min-h-0 flex-1 overflow-auto">
-          <Table
-            sticky
-            rowKey="id"
-            size="small"
-            columns={columns}
-            dataSource={list}
-            pagination={false}
-            rowSelection={{ selectedRowKeys: selected, onChange: setSelected, columnWidth: 44 }}
-          />
+          <div ref={tableBox} className="table-box">
+            <Table
+              sticky
+              rowKey="id"
+              size="small"
+              columns={sizedColumns}
+              dataSource={paging.shown}
+              scroll={{ x: scrollX }}
+              pagination={false}
+              rowSelection={{
+                // 勾选跨页保留：翻到别的页再回来还勾着；"删除勾选"对跨页勾的都生效
+                selectedRowKeys: selected,
+                onChange: setSelected,
+                columnWidth: 44,
+                preserveSelectedRowKeys: true
+              }}
+              onRow={() => ({ onDoubleClick: copyCell })}
+            />
+          </div>
         </div>
+        <TablePagination
+          total={paging.total}
+          page={paging.page}
+          pageSize={paging.pageSize}
+          onPage={paging.setPage}
+          onPageSize={paging.setPageSize}
+          testId="devices-pagination"
+        />
       </Card>
 
       <Card

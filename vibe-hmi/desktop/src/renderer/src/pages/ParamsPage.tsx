@@ -14,6 +14,8 @@ import { refreshOverview } from '../state/overview'
 import { ParamLinkDialog } from './ParamLinkDialog'
 import { RegmgrImportDialog } from './RegmgrImportDialog'
 import type { PageId } from './registry'
+import { TablePagination, useCopyCell, usePagedRows, useResizableColumns } from '../components/tableSettings'
+import type { ColumnBox } from '../components/tableColumns'
 
 /**
  * 参数配置页：上面是当前设备的参数定义表，下面是新增 / 编辑参数的表单。
@@ -31,6 +33,10 @@ import type { PageId } from './registry'
  *
  * 从寄存器管理系统导入（2026-12-16）：参数在寄存器管理系统里已经录好时，用页头的"从寄存器管理系统导入"选产品、勾寄存器，
  * 一次导成这台设备的参数（pages/RegmgrImportDialog.tsx）。导入之后两边不再联动。按钮在页头右边（卡头放不下）。
+ *
+ * 表格（2026-12-16 用户提的，照寄存器管理系统的做法）：分页，每页 10 / 20 / 30 / 100 条（默认 10，记在本机）；
+ * 勾选跨页保留（表头的勾选框只勾当前页）；列宽能拖、拖过的记在本机、双击把手恢复；双击一格复制它的文字。
+ * 新增、关联、导入之后翻到新行所在的那一页；上移 / 下移跨页时跟着那一行走；删光了当前页就退回前一页
  */
 
 const CATEGORIES = ['采样参数', '配置参数']
@@ -68,6 +74,23 @@ function LinkedTag({ names }: { names: string[] }) {
   )
 }
 
+/**
+ * 每一列的宽度规矩（和表格的列按 key 对应）：前九列定宽（和设计稿一样），说明占剩下的。
+ * min 是再挤也不能比它窄的宽度——把某一列拖宽、放不下时别的列按比例让，让到这里为止
+ */
+const COLUMN_BOXES: ColumnBox[] = [
+  { key: 'name', base: 176, min: 120 },
+  { key: 'display', base: 110, min: 80 },
+  { key: 'address', base: 76, min: 68 },
+  { key: 'category', base: 84, min: 72 },
+  { key: 'type', base: 80, min: 80 },
+  { key: 'access', base: 60, min: 48 },
+  { key: 'unit', base: 72, min: 50 },
+  { key: 'decimals', base: 56, min: 44 },
+  { key: 'range', base: 130, min: 90 },
+  { key: 'desc', base: 160, min: 100, flex: true }
+]
+
 export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const { message, confirm } = useFeedback()
   const toast = useRef(message)
@@ -88,12 +111,15 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const [picker, setPicker] = useState(false)
   /** "从寄存器管理系统导入参数"的对话框开没开 */
   const [importer, setImporter] = useState(false)
+  /** 表格分页（每页几条记在本机）；换设备、换分类筛选回到第 1 页 */
+  const paging = usePagedRows('params', params)
 
-  const load = useCallback(async (): Promise<void> => {
+  /** 读这台设备的参数表；回来的是读到的列表（新增、导入之后要靠它找新行在哪一页） */
+  const load = useCallback(async (): Promise<ParamDef[]> => {
     if (!deviceId) {
       setParams([])
       setIsEmpty(true)
-      return
+      return []
     }
     try {
       const list = await api.param.list({ device_id: deviceId, category })
@@ -101,9 +127,11 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
       const empty = !list.length && !(await api.param.list({ device_id: deviceId })).length
       setParams(list)
       setIsEmpty(empty)
+      return list
     } catch (error) {
       // 不把 message 写进依赖（它每次渲染可能不是同一个对象，否则这个函数会跟着变、下面的副作用会反复触发）
       toast.current.error(`读取参数失败：${errorText(error)}`)
+      return []
     }
   }, [deviceId, category])
 
@@ -113,8 +141,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     form.resetFields()
     setOriginal(null)
     setDirty(false)
+    paging.firstPage()
     void load()
-  }, [load, form])
+  }, [load, form, paging.firstPage])
 
   /** 没勾就点了要勾选的按钮：说一句该怎么办（设计稿里这些按钮不置灰） */
   function pick(): ParamDef | null {
@@ -182,7 +211,10 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         message.success(`已保存参数「${label}」`)
       }
       startNew()
-      await Promise.all([load(), refreshOverview()])
+      const list = await load()
+      void refreshOverview()
+      // 新加的那一条排在最后：翻到它所在的那一页，让它看得见
+      if (!original) paging.showRow(list.findIndex((param) => param.name === result.param.name))
     } catch (error) {
       message.error(`保存失败：${errorText(error)}`)
     } finally {
@@ -235,7 +267,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         direction,
         category,
       })
-      await load()
+      // 换到了相邻的一页时跟着这一条走（留在这一页就看不见它了）
+      const list = await load()
+      paging.showRow(list.findIndex((param) => param.name === target.name))
     } catch (error) {
       message.error(`移动失败：${errorText(error)}`)
     }
@@ -270,10 +304,15 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     setImporter(true)
   }
 
-  /** 关联成功之后：重新读一遍（表里多了几行，侧边栏的采样点数、设备表里的参数个数也跟着变） */
-  async function reloadAll(): Promise<void> {
+  /**
+   * 关联、导入成功之后：重新读一遍（表里多了几行，侧边栏的采样点数、设备表里的参数个数也跟着变），
+   * 再翻到新加的那些行所在的一页。names 是新加的参数名
+   */
+  async function showAdded(names: string[]): Promise<void> {
     setSelected([])
-    await Promise.all([load(), refreshOverview()])
+    const list = await load()
+    void refreshOverview()
+    if (names.length) paging.showRow(list.findIndex((param) => param.name === names[0]))
   }
 
   /** 解除这一条的关联：这台设备上的那一份改成独立的，以后各改各的；别的设备上那一份不变 */
@@ -317,18 +356,20 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         dataIndex: 'address',
         key: 'address',
         width: 76,
+        ellipsis: true,
         onCell: () => ({ className: 'font-mono' }),
       },
-      { title: '分类', dataIndex: 'category', key: 'category', width: 84 },
+      { title: '分类', dataIndex: 'category', key: 'category', width: 84, ellipsis: true },
       {
         title: '类型',
         dataIndex: 'type',
         key: 'type',
         width: 80,
+        ellipsis: true,
         onCell: () => ({ className: 'font-mono' }),
       },
-      { title: '权限', dataIndex: 'access', key: 'access', width: 60 },
-      { title: '单位', dataIndex: 'unit', key: 'unit', width: 72 },
+      { title: '权限', dataIndex: 'access', key: 'access', width: 60, ellipsis: true },
+      { title: '单位', dataIndex: 'unit', key: 'unit', width: 72, ellipsis: true },
       {
         title: '小数',
         dataIndex: 'decimals',
@@ -352,6 +393,10 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     ],
     []
   )
+  // 列宽能拖（拖过的记在本机）、双击一格复制；tableBox 量表格有多宽
+  const tableBox = useRef<HTMLDivElement>(null)
+  const { columns: sizedColumns, scrollX } = useResizableColumns('params', columns, COLUMN_BOXES, tableBox, 44)
+  const copyCell = useCopyCell()
 
   if (!deviceList.length) {
     return (
@@ -464,22 +509,36 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             「{deviceName}」还没有参数
           </EmptyHint>
         ) : (
-          // 卡片包住全部的行，参数多了整页滚动；表头贴着滚动区的顶边
+          // 卡片包住这一页的行，参数多了翻页（2026-12-16）；表头贴着滚动区的顶边
           <div>
-            <Table
-              sticky
-              rowKey="name"
-              size="small"
-              className="rows-36"
-              loading={params === null}
-              columns={columns}
-              dataSource={params ?? []}
-              pagination={false}
-              rowSelection={{
-                selectedRowKeys: selected,
-                onChange: setSelected,
-                columnWidth: 44,
-              }}
+            <div ref={tableBox} className="table-box">
+              <Table
+                sticky
+                rowKey="name"
+                size="small"
+                className="rows-36"
+                loading={params === null}
+                columns={sizedColumns}
+                dataSource={paging.shown}
+                scroll={{ x: scrollX }}
+                pagination={false}
+                rowSelection={{
+                  // 勾选跨页保留：翻到别的页再回来还勾着；"编辑勾选 / 删除勾选"对跨页勾的都生效
+                  selectedRowKeys: selected,
+                  onChange: setSelected,
+                  columnWidth: 44,
+                  preserveSelectedRowKeys: true,
+                }}
+                onRow={() => ({ onDoubleClick: copyCell })}
+              />
+            </div>
+            <TablePagination
+              total={paging.total}
+              page={paging.page}
+              pageSize={paging.pageSize}
+              onPage={paging.setPage}
+              onPageSize={paging.setPageSize}
+              testId="params-pagination"
             />
           </div>
         )}
@@ -618,7 +677,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           deviceId={deviceId}
           deviceName={deviceName}
           onClose={() => setPicker(false)}
-          onLinked={reloadAll}
+          onLinked={showAdded}
         />
       )}
       {importer && deviceId && (
@@ -626,7 +685,7 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           deviceId={deviceId}
           deviceName={deviceName}
           onClose={() => setImporter(false)}
-          onImported={reloadAll}
+          onImported={showAdded}
         />
       )}
     </div>

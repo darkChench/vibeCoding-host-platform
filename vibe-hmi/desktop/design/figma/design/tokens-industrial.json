@@ -1,0 +1,134 @@
+{
+  "font": {
+    "family": "Noto Sans SC",
+    "weights": {
+      "regular": "Regular",
+      "bold": "Bold"
+    },
+    "mono": "Roboto Mono"
+  },
+  "type": {
+    "micro": {
+      "size": 11,
+      "weight": "regular",
+      "lineHeight": 16
+    },
+    "caption": {
+      "size": 12,
+      "weight": "regular",
+      "lineHeight": 18
+    },
+    "control": {
+      "size": 13,
+      "weight": "regular",
+      "lineHeight": 20
+    },
+    "body": {
+      "size": 14,
+      "weight": "regular",
+      "lineHeight": 22
+    },
+    "headline": {
+      "size": 16,
+      "weight": "bold",
+      "lineHeight": 24
+    },
+    "title": {
+      "size": 18,
+      "weight": "bold",
+      "lineHeight": 26
+    },
+    "value": {
+      "size": 20,
+      "weight": "bold",
+      "lineHeight": 28
+    },
+    "data": {
+      "size": 22,
+      "weight": "bold",
+      "lineHeight": 30
+    },
+    "display": {
+      "size": 36,
+      "weight": "bold",
+      "lineHeight": 46
+    }
+  },
+  "space": {
+    "xs": 4,
+    "sm": 8,
+    "md": 16,
+    "lg": 24,
+    "xl": 32
+  },
+  "radius": {
+    "sm": 4,
+    "md": 6
+  },
+  "color": {
+    "industrial": {
+      "bg": "#181C23",
+      "surface": "#1D232C",
+      "surface/alt": "#222A35",
+      "hover": "#2A3441",
+      "border": "#343E4A",
+      "divider": "#2A323D",
+      "grid": "#262D37",
+      "text/primary": "#DCE3EB",
+      "text/secondary": "#929EAD",
+      "text/muted": "#687587",
+      "primary": "#438BCB",
+      "primary/soft": "#243649",
+      "on/primary": "#FFFFFF",
+      "success": "#45AD7A",
+      "success/soft": "#1C2F27",
+      "warning": "#D9A45E",
+      "warning/soft": "#332B1E",
+      "danger": "#D66C6C",
+      "danger/soft": "#362526",
+      "scrim": "#000000",
+      "chart/1": "#4F9BE8",
+      "chart/2": "#4DBB87",
+      "chart/3": "#DCA85F",
+      "chart/4": "#DE7474",
+      "chart/5": "#9D8BE0",
+      "chart/6": "#52B8B8",
+      "chart/7": "#DA86AD",
+      "chart/8": "#94A1B1",
+      "chart/9": "#A9BE66",
+      "chart/10": "#C995E3"
+    },
+    "industrialLight": {
+      "bg": "#EEF0F3",
+      "surface": "#FFFFFF",
+      "surface/alt": "#F2F4F6",
+      "hover": "#E3E7EB",
+      "border": "#CBD2DA",
+      "divider": "#E1E5EA",
+      "grid": "#E6E9ED",
+      "text/primary": "#1E242C",
+      "text/secondary": "#55606D",
+      "text/muted": "#86919E",
+      "primary": "#2E6EA6",
+      "primary/soft": "#E1EBF5",
+      "on/primary": "#FFFFFF",
+      "success": "#2A8A5E",
+      "success/soft": "#E2F2EA",
+      "warning": "#A9782C",
+      "warning/soft": "#F7EDDB",
+      "danger": "#C85050",
+      "danger/soft": "#F9E6E6",
+      "scrim": "#000000",
+      "chart/1": "#2F7FD0",
+      "chart/2": "#2A9A66",
+      "chart/3": "#C08A2E",
+      "chart/4": "#CE5555",
+      "chart/5": "#7B67CC",
+      "chart/6": "#279494",
+      "chart/7": "#C9678F",
+      "chart/8": "#677585",
+      "chart/9": "#86A03A",
+      "chart/10": "#AE6CC2"
+    }
+  }
+}

@@ -18,7 +18,7 @@ import {
   type Point,
   type YSetting
 } from './trendMath'
-import { TIME_RANGES, type TimeRange } from './timeRanges'
+import { DEFAULT_POLL_INTERVAL, TIME_RANGES, type TimeRange } from './timeRanges'
 
 /**
  * 趋势区的控制器（实时监控的短周期趋势）：所有图共用的时间窗口、每张图的纵轴、曲线的显隐和分组、显示设置存在本机。
@@ -124,6 +124,8 @@ export interface TrendSnapshot {
   /** 鼠标停在图上的那一刻；没停是 null */
   hover: number | null
   tier: TimeRange
+  /** 通讯间隔（秒）：提示框找"这一刻的读数"时，离得太远的点不算 */
+  interval: number
   revision: number
 }
 
@@ -171,6 +173,8 @@ export class TrendController {
   private config: Config = loadConfig(null)
   private deviceId: string | null = null
   private tier: TimeRange = TIME_RANGES[0]
+  /** 通讯间隔（秒）：缩放时窗口最短是它的 5 倍，别放大到两个点之间 */
+  private interval = DEFAULT_POLL_INTERVAL
   private palette: string[] = []
   /** 缩放、拖动之后固定的窗口；null 是跟着最新走 */
   private fixed: [number, number] | null = null
@@ -192,6 +196,7 @@ export class TrendController {
     follow: true,
     hover: null,
     tier: TIME_RANGES[0],
+    interval: DEFAULT_POLL_INTERVAL,
     revision: 0
   }
   private frame = 0
@@ -217,6 +222,13 @@ export class TrendController {
   setRange(tier: TimeRange): void {
     this.tier = tier
     this.resetView()
+  }
+
+  /** 通讯间隔换了（用户在工具行里选的）：只影响缩放时窗口最短能到多短 */
+  setPollInterval(seconds: number): void {
+    if (seconds === this.interval) return
+    this.interval = seconds
+    this.refresh()
   }
 
   /** 曲线的颜色（主题换了要换）：按采样参数的序号取用 */
@@ -407,7 +419,7 @@ export class TrendController {
       this.currentWindow(),
       anchorFraction,
       factor,
-      spanLimits(this.tier.seconds, this.tier.interval),
+      spanLimits(this.tier.seconds, this.interval),
       latest
     )
     this.view++
@@ -606,6 +618,7 @@ export class TrendController {
       follow: this.fixed === null,
       hover: this.hover,
       tier: this.tier,
+      interval: this.interval,
       revision: source.revision
     }
   }

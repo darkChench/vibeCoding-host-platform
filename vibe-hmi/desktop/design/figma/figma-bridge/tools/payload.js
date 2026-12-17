@@ -10,8 +10,19 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-function readTokens() {
-  return readJson(path.join(ROOT, 'design', 'tokens.json'));
+// 工业主题（2026-12-16 的提案，深浅两套）的令牌在单独一份文件里，不碰原来浅色、深色两套的令牌表
+const INDUSTRIAL = /^industrial/;
+function readTokens(theme) {
+  const file = INDUSTRIAL.test(theme || '') ? 'tokens-industrial.json' : 'tokens.json';
+  return readJson(path.join(ROOT, 'design', file));
+}
+
+// 推工业主题时把它自己的东西隔开：颜色变量、尺寸变量各用自己的集合，文字样式名带自己的前缀——
+// 构建器默认都写在 'HMI/…' 里，不隔开会改写浅色、深色两套正在用的变量和样式
+function themeOpts(theme) {
+  if (theme === 'industrial') return { colorCollection: 'HMI/工业·深色', numberCollection: 'HMI/工业', stylePrefix: 'HMI-工业' };
+  if (theme === 'industrialLight') return { colorCollection: 'HMI/工业·浅色', numberCollection: 'HMI/工业', stylePrefix: 'HMI-工业' };
+  return {};
 }
 
 /* ---------------- 规格展开:改节点、部件、继承 ---------------- */
@@ -140,4 +151,4 @@ function makePayload(pageSpec, tokens, opts) {
   );
 }
 
-module.exports = { ROOT, readJson, readTokens, readPage, makePayload };
+module.exports = { ROOT, readJson, readTokens, themeOpts, readPage, makePayload };

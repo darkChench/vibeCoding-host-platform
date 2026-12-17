@@ -71,7 +71,8 @@ export function ParamLinkDialog({
   deviceName: string
   onClose: () => void
   /** 关联成功了：界面重新读一遍（侧边栏的采样点数、设备表里的参数个数也要跟着变） */
-  onLinked: () => Promise<void> | void
+  /** 关联成功之后；带着新加到这台设备上的参数名（页面靠它翻到新行所在的那一页） */
+  onLinked: (added: string[]) => Promise<void> | void
 }) {
   const { message } = useFeedback()
   const toast = useRef(message)
@@ -182,7 +183,7 @@ export function ParamLinkDialog({
       toast.current.success(
         `已关联 ${added.length} 条参数` + (skipped.length ? `（${skipped.length} 条已经在这台设备上，没有重复添加）` : '')
       )
-      await onLinked()
+      await onLinked(added.map((param) => param.name))
     } catch (error) {
       toast.current.error(`关联失败：${errorText(error)}`)
     } finally {

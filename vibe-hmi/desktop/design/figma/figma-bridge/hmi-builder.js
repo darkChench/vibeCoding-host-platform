@@ -293,7 +293,8 @@ async function hmiBuild(spec, opts) {
         var weight = cutAt < 0 ? null : sk.slice(cutAt + 1);
         var tt = tokens.type[role];
         var weightKey = weight || tt.weight;
-        var styleName = 'HMI/' + role + (weight && weight !== tt.weight ? ' ' + (weight === 'bold' ? '粗' : weight) : '');
+        // stylePrefix:另一套主题的文字样式另起名字,免得改写 'HMI/…' 里浅色、深色正在用的(2026-12-16 工业主题加的)
+        var styleName = (opts.stylePrefix || 'HMI') + '/' + role + (weight && weight !== tt.weight ? ' ' + (weight === 'bold' ? '粗' : weight) : '');
         var st = null;
         for (var si = 0; si < local.length; si++) {
           if (local[si].name === styleName) {

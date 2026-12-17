@@ -4,7 +4,7 @@
  * 独立：每条曲线自己一张图，排法同分组（2026-12-14 用户提的，不用再一条一条"移到分组"）。
  * 图卡固定 200 高、全部排出来，这一块按内容撑开、自己不滚动：整页上下滚动（2026-12-15 用户定的，滚动区在页面里）。
  * 所有图共用同一个时间窗口：悬浮时每张图上一条准线、整个趋势区只有一个提示框；缩放、平移都通过 TrendController 同步。
- * 工具行里的开始 / 暂停、清除、换时间范围是页面的事，这里只把按钮排好。
+ * 工具行里的开始 / 暂停、清除、换时间范围、换通讯间隔是页面的事，这里只把按钮排好。
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
@@ -20,7 +20,7 @@ import { TrendPlot } from './TrendPlot'
 import { formatValue, valueNear } from './trendMath'
 import { wideOption, widePlot, type ChartColors } from './trendOptions'
 import type { HoverAt } from './usePlotPointer'
-import type { TimeRange } from './timeRanges'
+import { intervalLabel, type TimeRange } from './timeRanges'
 
 export interface TrendAreaProps {
   controller: TrendController
@@ -28,6 +28,10 @@ export interface TrendAreaProps {
   ranges: TimeRange[]
   range: number
   onChangeRange: (index: number) => void
+  /** 通讯间隔的档位（秒）和现在选的那个 */
+  intervals: number[]
+  interval: number
+  onChangeInterval: (seconds: number) => void
   running: boolean
   onStart: () => void
   onPause: () => void
@@ -53,7 +57,19 @@ const MODES: { value: TrendMode; label: string }[] = [
   { value: 'normalized', label: '归一化' }
 ]
 
-export function TrendArea({ controller, ranges, range, onChangeRange, running, onStart, onPause, onClear }: TrendAreaProps) {
+export function TrendArea({
+  controller,
+  ranges,
+  range,
+  onChangeRange,
+  intervals,
+  interval,
+  onChangeInterval,
+  running,
+  onStart,
+  onPause,
+  onClear
+}: TrendAreaProps) {
   const { message } = useFeedback()
   const snap = useTrend(controller)
   /** "独立"开着：每条曲线自己一张图 */
@@ -175,7 +191,7 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
   )
 
   // 提示框：这一刻每条看得见的曲线的读数（曲线上离这一刻最近的点，差得太多就不算）
-  const tolerance = Math.max(1500, snap.tier.interval * 2000)
+  const tolerance = Math.max(1500, snap.interval * 2000)
   const tooltipRows =
     snap.hover === null
       ? []
@@ -241,6 +257,17 @@ export function TrendArea({ controller, ranges, range, onChangeRange, running, o
           value={range}
           onChange={onChangeRange}
           options={ranges.map((item, index) => ({ value: index, label: item.label }))}
+        />
+        {/* 通讯间隔：多久读一轮设备。用户选的、记在本机，和时间范围各管各的（2026-12-16 之前它跟着时间范围走）。
+            列表高度 = 八档 × 36（组件库每一档 36 高），八档全露出来、不用滚；原来写 272，最后一档被裁掉一半 */}
+        <Select
+          aria-label="通讯间隔"
+          className="trend-select"
+          style={{ width: 110 }}
+          listHeight={288}
+          value={interval}
+          onChange={onChangeInterval}
+          options={intervals.map((seconds) => ({ value: seconds, label: intervalLabel(seconds) }))}
         />
         {!snap.follow && (
           <Button size="small" icon={<SkipForward />} onClick={() => controller.followLatest()} data-testid="trend-latest">

@@ -74,6 +74,8 @@ const ICON = {
   linkOff: '<path d="M11.328 5.672 12.5 4.5a5 5 0 0 0 8.415 3.51A5 5 0 0 1 19.5 11.5l-1.172 1.172"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="M14.828 9.172 15 9"/><path d="m2 2 20 20"/><path d="m9 15 3-3"/>',
   bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  // 密码框右边的眼睛(2026-12-16 从寄存器管理系统导入参数的连接设置)
+  eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   // 趋势区(2026-12-04):收起点位卡、图卡头的"更多"和拖动把手、"回到最新"
   chevronUp: '<path d="m18 15-6-6-6 6"/>',
@@ -160,10 +162,11 @@ function IconButton(icon, o = {}) {
 
 /** 下拉框(画的是收起的样子)。overflow: 预演按字宽估算说放不下时标成有意的(它把英文字母估得比 Noto Sans SC 宽;只给预演看) */
 function Select(value, o = {}) {
-  return Row([T(value, { style: 'body', color: o.placeholder ? C.sub : C.text, grow: 1 }), Icon('chevronDown', 16)], {
+  // o.open:下拉列表开着的时候——框是主色细边、框里的字变淡(组件库就这样)。列表本身不在构件里,画在帧的 overlay 上(pages-a 的 pollIntervalDrop)
+  return Row([T(value, { style: 'body', color: o.placeholder || o.open ? C.sub : C.text, grow: 1 }), Icon('chevronDown', 16)], {
     name: o.name || '下拉/' + value, w: o.grow ? undefined : (o.w || 160), grow: o.grow, h: o.h || 36, padding: [0, 12], gap: 8, crossAlign: 'center', radius: 'radius/sm',
     ...(o.overflow ? { overflow: true } : {}),
-    fill: C.surface, stroke: o.stroke || C.border,
+    fill: C.surface, stroke: o.open ? C.primary : (o.stroke || C.border),
   });
 }
 
@@ -252,7 +255,7 @@ function Card(o = {}) {
   const kids = [];
   if (o.title || o.extra) {
     kids.push(Row([
-      // after:标题组里标签后面再塞几个节点(状态监测那一栏的汇总,2026-12-15 加的)
+      // after:标题组里标签后面再塞几个节点(通用;状态监测那一栏的汇总 2026-12-16 去掉之后,这套设计里暂时没有用到)
       Row([o.title ? T(o.title, { bold: true, name: '标题' }) : null, o.tag || null].concat(o.after || []).concat([o.subtitle ? T(o.subtitle, { style: 'caption', color: C.sub }) : null]), { name: '标题组', gap: 8, crossAlign: 'center' }),
       o.extra && o.extra.length ? Row(o.extra, { name: '操作', gap: 8, crossAlign: 'center' }) : null,
     ], { name: '卡头', w: 'fill', align: 'spaceBetween', crossAlign: 'center' }));
@@ -274,6 +277,7 @@ function Card(o = {}) {
  * rows: 二维数组;单元格可以是字符串,也可以是一个节点(标签、按钮……)
  * checkbox 时 checked 是勾上的行、selected 是浅蓝底的行;disabled 是勾不了的行(只画一个浅一半的空框,
  * 格子里的字要调用方自己画成次要色;2026-12-14 参数关联的挑选框加的)
+ * headerChecked 是表头那一格画成勾上的(能勾的行都勾了时;2026-12-16 导入寄存器的清单加的)
  */
 function Table(o) {
   const rowH = o.rowH || 40;
@@ -285,7 +289,7 @@ function Table(o) {
       const off = !header && (o.disabled || []).includes(rowIndex);
       out.push(Row([off
         ? Row([], { name: '勾选框', w: 16, h: 16, radius: 4, fill: C.surface, stroke: C.border, opacity: 0.45 })
-        : Checkbox(!header && (o.checked || []).includes(rowIndex))], { name: header ? '表头/勾选' : '勾选', w: 44, h: header ? headH : rowH, padding: [0, 12], crossAlign: 'center' }));
+        : Checkbox(header ? !!o.headerChecked : (o.checked || []).includes(rowIndex))], { name: header ? '表头/勾选' : '勾选', w: 44, h: header ? headH : rowH, padding: [0, 12], crossAlign: 'center' }));
     }
     columns.forEach((col, ci) => {
       const raw = values ? values[ci] : null;
@@ -310,6 +314,40 @@ function Table(o) {
   })));
   if (o.footer) kids.push(o.footer);
   return Col(kids, { name: o.name || '表格', w: 'fill', gap: 0, ...(o.h ? { h: o.h, scroll: true } : {}) });
+}
+
+/** 拖列宽时的两道线(画在帧的 overlay 上,绝对坐标;2026-12-16):表格右缘跟着鼠标的参考线(从表头顶到表格底),
+ *  和表头那一格把手上的竖线(离格子上下各 9、靠着格子右缘往里 5) */
+const ResizeLines = (guideX, top, bottom) => [
+  { type: 'rect', name: '参考线(跟着鼠标)', x: guideX, y: top, w: 1, h: bottom - top, fill: C.primary },
+  { type: 'rect', name: '把手上的竖线', x: guideX - 5, y: top + 9, w: 1, h: 18, fill: C.primary },
+];
+
+/**
+ * 分页条(2026-12-16 用户提的,做法照他另一个项目「寄存器管理系统」;设备管理、参数配置两张表的下面):左边"共 N 条"是次要色,
+ * 右边是上一页、页码(当前页是主色的字 + 主色细框,字不加粗)、下一页,再隔 16 是"每页几条"的下拉。12 的字,和表格隔着 12(卡片自己的间隔)。
+ * 尺寸照组件库在界面截图里量的(2026-12-16 晚上;第一版按 32 画的,差了 4):页码格 36×36、间隔 8、圆角 6,上一页 / 下一页也是 36×36(在第一页时
+ * "上一页"是淡的),"每页几条"98×36,整行 36 高
+ * 一共 10 条以内(最小一档就放得下)不画——调用方自己判断,不传就不画
+ */
+function Pagination(o) {
+  const page = (n) => Row([T(String(n), { style: 'caption', color: n === o.page ? C.primary : C.text })], {
+    name: '页码/' + n, w: 36, h: 36, align: 'center', crossAlign: 'center', ...(n === o.page ? { stroke: C.primary, radius: 'radius/sm' } : {}),
+  });
+  const last = (o.pages || []).length;
+  const nav = (name, icon, disabled) => Object.assign(Row([Icon(icon, 12, C.sub)], { name, w: 36, h: 36, align: 'center', crossAlign: 'center' }), disabled ? { opacity: 0.7 } : {});
+  return Row([
+    T('共 ' + o.total + ' 条', { style: 'caption', color: C.sub, name: '总数' }),
+    Row([], { name: '撑开', grow: 1, h: 1 }),
+    Row([
+      nav('上一页', 'chevronLeft', (o.page || 1) <= 1),
+      ...(o.pages || []).map(page),
+      nav('下一页', 'chevronRight', (o.page || 1) >= last),
+    ], { name: '页码', gap: 8, crossAlign: 'center' }),
+    Row([T(o.size || '10 条 / 页', { style: 'caption', name: '每页几条' }), Icon('chevronDown', 12, C.sub)], {
+      name: '每页几条', w: 98, h: 36, padding: [0, 11], gap: 4, align: 'spaceBetween', crossAlign: 'center', radius: 'radius/sm', stroke: C.border,
+    }),
+  ], { name: '分页条', w: 'fill', h: 36, gap: 16, crossAlign: 'center' });
 }
 
 /** 指标卡:名称、数值 + 单位、一行说明 */
@@ -704,5 +742,5 @@ function toPoints(values, box, lo, hi) {
 
 module.exports = {
   C, TONE, CHART, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, ValueLabel, ConnStatus, Switch, Checkbox, Segmented, Field, InfoRow, Log, Empty,
-  Card, Table, Kpi, Metric, MetricGrid, Lamp, StatusTile, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, TAGS_SAMPLING, PRODUCT_NAME, WORKSPACE_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
+  Card, Table, Pagination, ResizeLines, Kpi, Metric, MetricGrid, Lamp, StatusTile, Chart, LegendItem, Menu, Tooltip, TrendCard, MENU, TAGS, TAGS_SAMPLING, PRODUCT_NAME, WORKSPACE_NAME, Sidebar, TopBar, Page, Dialog, walk, toPoints,
 };

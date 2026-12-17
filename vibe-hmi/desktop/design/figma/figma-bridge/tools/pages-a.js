@@ -1,7 +1,7 @@
 'use strict';
 // 页面规格 01–04:设备总览、设备管理、串口连接、实时监控。每个函数返回 { page, section, cols, frames }。
 const L = require('./lib');
-const { C, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, Checkbox, Segmented, Field, InfoRow, Card, Table, Kpi, Metric, MetricGrid, Chart, LegendItem, Page, Dialog } = L;
+const { C, T, Icon, Row, Col, Tag, Button, IconButton, Select, Input, Checkbox, Segmented, Field, InfoRow, Card, Table, Pagination, ResizeLines, Kpi, Metric, MetricGrid, Chart, LegendItem, Page, Dialog } = L;
 const { DEVICES, READINGS, ALARMS } = require('./data');
 
 const spec = (key, section, frames) => ({ page: '页面', section, key, cols: 1, frames });
@@ -73,10 +73,30 @@ function deviceForm(title, values, editing) {
   });
 }
 // 列表卡撑满、表单卡贴底:设备多了列表自己滚动,表单一直在下面。卡头 2026-12-16 加了"上移""下移"(和参数配置页一样:勾一行调顺序,顺序是各页设备下拉框、总览列表共用的那一份)
-const deviceListCard = (checked) => Card({
-  title: '设备列表', tag: Tag('3 台'), h: 'fill',
+// 2026-12-16 起这一张表分页(每页 10 / 20 / 30 / 100 条,默认 10,记在本机;用户提的,做法照寄存器管理系统):卡里放当前这一页的行
+// (一页放不下时还在卡里滚动),表格下面是分页条(lib.js 的 Pagination);一共 10 条以内不画,和分页之前一样。o.columns 换列宽("拖列宽"那一帧)
+const DEVICE_ROWS = DEVICES.map((d) => [d.name, String(d.slave), String(d.params), d.location, d.desc]);
+// 设备多了一页放不下("分页""拖列宽"两帧):一共 13 台,每页 10 条。后十台是编的
+const MORE_DEVICES = [
+  ['1 号主变', '2', '12', '1 号车间', '主变'], ['2 号主变', '3', '12', '2 号车间', ''], ['开关柜 A', '4', '8', '1 号车间', '高压柜'],
+  ['开关柜 B', '5', '8', '1 号车间', ''], ['开关柜 C', '6', '8', '2 号车间', ''], ['备用变压器', '7', '12', '2 号车间', ''],
+  ['环网柜 1', '8', '6', '3 号车间', ''], ['环网柜 2', '9', '6', '3 号车间', ''], ['环网柜 3', '10', '6', '3 号车间', ''],
+  ['站用变', '11', '12', '站用房', ''],
+];
+const MANY_DEVICES = DEVICE_ROWS.concat(MORE_DEVICES);
+// 拖过列宽之后的宽度:照界面自己的 fitColumnWidths 算的(表格 952 宽、勾选列 44;"设备名称"拖到 330,没拖过的不用让,"描述"占剩下的)
+const DEVICE_COLUMNS_DRAG = [{ title: '设备名称', w: 330 }, { title: '从站地址', w: 110, align: 'right' }, { title: '参数数量', w: 110, align: 'right' }, { title: '设备位置', w: 150 }, { title: '描述' }];
+// 拖列宽时两道线的坐标(帧的 overlay 用绝对坐标;2026-12-16 晚上推上去之后在 Figma 里量的,和预演差 1 ～ 4):表格左缘 285、勾选列 44、
+// "设备名称"330 → 右缘 659;表头从 189 起,表格底边 497(下面是间隔 12 和 36 高的分页条)
+const DEVICE_GUIDE_X = 659;
+const DEVICE_TABLE = { top: 189, bottom: 497 };
+const deviceListCard = (checked, o = {}) => Card({
+  title: '设备列表', tag: Tag((o.total || DEVICES.length) + ' 台'), h: 'fill',
   extra: [Button('编辑勾选', { kind: 'secondary', size: 'sm', icon: 'pencil' }), Button('删除勾选', { kind: 'dangerGhost', size: 'sm', icon: 'trash' }), Button('上移', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }), Button('下移', { kind: 'ghost', size: 'sm', icon: 'arrowDown' })],
-  children: [Table({ checkbox: true, checked: checked || [], rowH: 40, h: 'fill', columns: DEVICE_COLUMNS.slice(0, 5), rows: DEVICES.map((d) => [d.name, String(d.slave), String(d.params), d.location, d.desc]) })],
+  children: [
+    Table({ checkbox: true, checked: checked || [], rowH: 40, h: 'fill', columns: o.columns || DEVICE_COLUMNS.slice(0, 5), rows: o.rows || DEVICE_ROWS }),
+    o.total ? Pagination({ total: o.total, page: 1, pages: [1, 2] }) : null,
+  ],
 });
 
 function deviceManage() {
@@ -85,6 +105,18 @@ function deviceManage() {
   return spec('P02_device', '02 设备管理', [
     normal,
     Page(Object.assign({}, base, { name: '02_设备管理.编辑', note: '勾一行点"编辑勾选"：表单变成编辑态，多一个"取消修改"。', body: [deviceListCard([0]), deviceForm('编辑设备：变送器1', ['变送器1', '1', '桌上', '主变送器'], true)] })),
+    Page(Object.assign({}, base, {
+      name: '02_设备管理.分页', subtitle: '13 台设备 · 参数在「参数配置」里定义', tags: Object.assign({}, L.TAGS, { deviceManage: { text: '13 台' } }),
+      note: '设备多了(2026-12-16 用户提的,做法照寄存器管理系统):表格下面一条分页条——左边"共 N 条",右边上一页、页码、下一页和"每页几条"(10 / 20 / 30 / 100,默认 10,记在本机)。一共 10 条以内不画,和分页之前一样。卡里放当前这一页的行,一页放不下时还在卡里滚动。表头每一列的文字右边有一条 9 宽的把手,平时看不见,鼠标停上去或拖动时是一道主色的竖线(见下一帧)。格子里的文字不折行、超出截断;双击任何一格复制全文。',
+      body: [deviceListCard([], { rows: MANY_DEVICES.slice(0, 10), total: 13 }), deviceForm('新增设备', ['', '1', '', ''], false)],
+    })),
+    Page(Object.assign({}, base, {
+      name: '02_设备管理.拖列宽', subtitle: '13 台设备 · 参数在「参数配置」里定义', tags: Object.assign({}, L.TAGS, { deviceManage: { text: '13 台' } }),
+      note: '正在拖"设备名称"这一列的列宽:按住表头右边的把手左右拖,把手上是一道主色的竖线,表格右缘有一条参考线跟着鼠标。拖过的列就是拖到的宽度、不再让;没拖过的照默认宽度排,多出来的给"描述"(占剩下的那一列)。这里"设备名称"从 240 拖到了 330。松手后记在本机,双击把手恢复默认宽度。',
+      body: [deviceListCard([], { rows: MANY_DEVICES.slice(0, 10), total: 13, columns: DEVICE_COLUMNS_DRAG }), deviceForm('新增设备', ['', '1', '', ''], false)],
+      // 浮层要当 Page 的选项传:挂在节点上的 overlay 构建器不认(第一遍推上去两道线没画出来)
+      overlay: ResizeLines(DEVICE_GUIDE_X, DEVICE_TABLE.top, DEVICE_TABLE.bottom),
+    })),
     (() => {
       const withChecks = Page(Object.assign({}, base, { name: '02_设备管理.删除确认', note: '删除前先确认：写明删哪几台、什么会一起没、什么会留下。', body: [deviceListCard([0, 1]), deviceForm('新增设备', ['', '1', '', ''], false)] }));
       return Object.assign(withChecks, { children: [withChecks.children[0]].concat(Dialog({
@@ -283,7 +315,7 @@ const gridH = (cards, cardH) => Math.ceil(cards.length / 2) * cardH + (Math.ceil
 const dropButton = (text, open) => Row([T(text, { style: 'caption', bold: true, color: open ? C.primary : C.text }), L.Icon('chevronDown', 14, open ? C.primary : C.sub)], {
   name: '按钮/' + text, h: 32, padding: [0, 12], gap: 6, crossAlign: 'center', radius: 'radius/sm', fill: open ? C.soft : C.alt,
 });
-// 工具行一行放完(曲线到 30 条也不挤):[独立](每条曲线自己一张图)、模式、曲线(下拉里勾选显隐和分组)、自动量程、时间范围,
+// 工具行一行放完(曲线到 30 条也不挤):[独立](每条曲线自己一张图)、模式、曲线(下拉里勾选显隐和分组)、自动量程、时间范围、通讯间隔,
 // [缩放过:回到最新] …… 暂停 / 开始采样、清除
 // "曲线 N"的 N 是显示中的条数(和界面一样);没写 curveCount 就按这一帧画的分组数
 // mode 写 'single' 是"独立"开着:按钮是主色浅底,后面三种多曲线的画法变灰、没有选中哪一片
@@ -293,6 +325,8 @@ const trendToolbar = (sampling, o = {}) => Row([
   dropButton('曲线 ' + (o.curveCount || (o.groups || GROUPS).reduce((n, g) => n + g.keys.length, 0)), !!o.curvesOpen),
   Row([L.Switch(o.autoRange !== false), T('自动量程', { style: 'caption', color: C.sub })], { name: '自动量程', gap: 6, crossAlign: 'center' }),
   Select('1 分钟', { w: 110, h: 32, name: '时间范围' }),
+  // 通讯间隔(2026-12-16 用户提的):和时间范围各管各的——时间范围只管曲线画多长,通讯间隔只管后台多久读一轮
+  Select('每 1 秒', Object.assign({ w: 110, h: 32, name: '通讯间隔' }, o.intervalOpen ? { open: true } : {})),
   o.zoomed ? Button('回到最新', { kind: 'secondary', size: 'sm', icon: 'skipForward' }) : null,
   Row([], { name: '撑开', grow: 1, h: 1 }),
   sampling ? Button('暂停', { kind: 'danger', size: 'sm', icon: 'pause' }) : Button('开始采样', { kind: 'primary', size: 'sm', icon: 'play' }),
@@ -343,19 +377,7 @@ const statusGrid = (list) => {
   }
   return Col(rows, { name: '状态格', w: 'fill', gap: 12 });
 };
-const statusSummary = (o, sampling) => {
-  const states = statusStates(o, sampling);
-  const n = states.length;
-  const count = (s) => states.filter((x) => x.state === s).length;
-  if (!sampling) return [Icon('circleDashed', 16, C.sub), T(n + ' 个状态参数还没有采样', { color: C.sub, name: '汇总' })];
-  if (count('off')) {
-    const names = o.list.filter((p, i) => states[i].state === 'off').map((p) => p.label);
-    return [Icon('circleX', 16, C.danger), T(n + ' 个状态参数里 ' + names.length + ' 个是 0（红灯）', { color: C.danger, name: '汇总' }), Tag(names.join('、'), 'danger')];
-  }
-  const wrong = [count('fail') ? count('fail') + ' 个读取失败' : null, count('odd') ? count('odd') + ' 个读数不是 0 / 1' : null].filter(Boolean);
-  if (wrong.length) return [Icon('alert', 16, C.warning), T(n + ' 个状态参数里 ' + wrong.join('、'), { color: C.warning, name: '汇总' })];
-  return [Icon('circleCheck', 16, C.success), T(n + ' 个状态参数都是 1（绿灯）', { name: '汇总' })];
-};
+// 卡头原来有一句汇总(几个红灯、哪几个;2026-12-15 加的),2026-12-16 用户让去掉:卡头只剩标题、标签和收起箭头,有没有红灯看格子里的灯
 // 状态监测那一栏:没有状态参数时是 null(Page 会把 null 过滤掉)
 const statusStrip = (o) => {
   const s = o.status;
@@ -363,7 +385,7 @@ const statusStrip = (o) => {
   const collapsed = !!o.statusUp;
   const toggle = IconButton(collapsed ? 'chevronDown' : 'chevronUp', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: collapsed ? '展开状态监测' : '收起状态监测' });
   return Card({
-    title: '状态监测', tag: o.sampling ? Tag('采集中', 'success') : Tag('未采样'), after: statusSummary(s, o.sampling), extra: [toggle],
+    title: '状态监测', tag: o.sampling ? Tag('采集中', 'success') : Tag('未采样'), extra: [toggle],
     padding: collapsed ? [14, 20, 14, 20] : undefined,
     children: collapsed ? [] : [statusGrid(statusStates(s, o.sampling).map((x, i) => L.StatusTile(Object.assign({ label: s.list[i].label }, x))))],
   });
@@ -542,19 +564,31 @@ function monitor() {
   const curves = { sampling: true, readings: MULTI_READINGS, view: multi, trend: { body: cardGrid(MULTI_GROUPS.map((g) => multiCard(g, CARD_H))), gridH: gridH(MULTI_GROUPS, CARD_H), curveCount: 7, curvesOpen: true } };
   const single = { sampling: true, readings: MULTI_READINGS, view: multi, scroll: 'trend', trend: { body: cardGrid(singleCards()), gridH: gridH(MULTI_READINGS, CARD_H), mode: 'single', curveCount: 8 } };
   const PAGE_NOTE = '这一页 2026-12-15 起页头固定、内容整页上下滚动(用户定的):实时点位 → 状态监测 → 短周期趋势,卡片按内容撑开,一屏放不下。';
+  const POLL_INTERVALS = ['每 1 秒', '每 2 秒', '每 5 秒', '每 10 秒', '每 30 秒', '每 1 分钟', '每 5 分钟', '每 15 分钟'];
+  const interval = Object.assign({}, top, { sampling: true, status: RED, trend: grouped({}) });
+  // "通讯间隔"的下拉列表展开的样子(组件库的下拉列表,不是 Menu 那种菜单;2026-12-16 照界面截图改的):和下拉框一样 110 宽,
+  // 每档 36 高、八档全露出来(288 + 上下各 4 = 296,不用滚),选中的那一档铺主色浅底、字加粗;文字离列表左缘 12
+  const pollIntervalDrop = (x, y) => Col(POLL_INTERVALS.map((label, i) => Row([T(label, { grow: 1, bold: i === 0 })], {
+    name: '项/' + label, w: 'fill', h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: i === 0 ? C.soft : null,
+  })), { name: '通讯间隔下拉', x, y, w: 110, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+  // 挂在那个下拉框的上面(下面放不下,组件库把它翻到了上面):左缘对齐、列表的底边离框的上缘 4。
+  // 坐标是 2026-12-16 晚上推上去之后在 Figma 里量的:下拉框在 (815, 643),列表 296 + 上下边线 2 = 298 高 → 643 − 4 − 298
+  const INTERVAL_X = 815; const INTERVAL_Y = 341;
   return spec('P04_monitor', '04 实时监控', [
-    page('04_实时监控', '采集中(2026-12-15 起切到别的页面采样不停,导航栏"实时监控"是绿色的"采集中")。' + PAGE_NOTE + '第一屏只露出来第一行图卡的上半截,往下滚看全部(见"滚动"那一帧)。默认的分组分图:同单位、量程接近的合在一张,两张一行、各 200 高、各有一根纵轴。状态监测:参数配置里"状态展示"选了"是"的参数,一个一格——读数是 1 绿灯、是 0 红灯,读数用同色的字再写一遍;卡头一句汇总,有红灯时是红的、列出是哪几个;右边的箭头能把它收起。这台设备没有状态参数时整栏不出现。',
+    page('04_实时监控', '采集中(2026-12-15 起切到别的页面采样不停,导航栏"实时监控"是绿色的"采集中")。' + PAGE_NOTE + '第一屏只露出来第一行图卡的上半截,往下滚看全部(见"滚动"那一帧)。默认的分组分图:同单位、量程接近的合在一张,两张一行、各 200 高、各有一根纵轴。状态监测:参数配置里"状态展示"选了"是"的参数,一个一格——读数是 1 绿灯、是 0 红灯,读数用同色的字再写一遍;卡头只有标题、标签和右边的收起箭头(原来有一句汇总,2026-12-16 用户让去掉了);右边的箭头能把它收起。这台设备没有状态参数时整栏不出现。',
       Object.assign({}, top, { sampling: true, status: RED, trend: grouped({}) })),
     page('04_实时监控.滚动', '往下滚到底:' + PAGE_NOTE + '实时点位卡滚出视野,状态监测只露出下面一行格子,两行图卡都看得见。图卡全排出来、图区不再自己滚动(曲线多时页面更长)。',
       Object.assign({}, bottom, { sampling: true, status: RED, trend: grouped({}) })),
-    page('04_实时监控.状态监测收起', '点了卡头右边的箭头:状态监测只剩卡头一行(58 高)——标题、采集中、汇总那句话(不展开也知道有没有红灯)、展开箭头。',
+    page('04_实时监控.状态监测收起', '点了卡头右边的箭头:状态监测只剩卡头一行(58 高)——标题、采集中、展开箭头(2026-12-16 起卡头没有那句汇总了,收起时看不到有没有红灯)。',
       Object.assign({}, top, { sampling: true, status: RED, statusUp: true, trend: grouped({}) })),
-    page('04_实时监控.状态监测两行', '状态参数超过四个:一行四个、多的换行(这台设备八个,两行;第二行里有一个红灯、一个读取失败)。汇总那句话写的是八个里的情况,红色优先。',
+    page('04_实时监控.状态监测两行', '状态参数超过四个:一行四个、多的换行(这台设备八个,两行;第二行里有一个红灯、一个读取失败)。有没有红灯看格子里的灯。',
       Object.assign({}, top, { sampling: true, status: { list: STATUS_EIGHT, states: { 4: { state: 'off', value: '0' }, 6: { state: 'fail', error: '读取失败：超时' } } }, trend: grouped({}) })),
-    page('04_实时监控.状态读取失败', '采样中读数不对的两种:某一轮没读到是红的叉圈、写"读取失败"和原因(和实时点位的读数卡一个做法);读数不是 0 / 1(比如 2,或者设备回的 NaN)是黄灯、读数照实写,不算读取失败(用户定的)。汇总那句是黄的、写明几个;有红灯时红色优先。',
+    page('04_实时监控.状态读取失败', '采样中读数不对的两种:某一轮没读到是红的叉圈、写"读取失败"和原因(和实时点位的读数卡一个做法);读数不是 0 / 1(比如 2,或者设备回的 NaN)是黄灯、读数照实写,不算读取失败(用户定的)。',
       Object.assign({}, top, { sampling: true, status: { list: STATUS_FOUR, states: { 1: { state: 'fail', error: '读取失败：超时' }, 2: { state: 'odd', value: '2' } } }, trend: grouped({}) })),
     page('04_实时监控.点位卡收起', '点位卡收成只剩卡头(用户 2026-12-04 定的):状态监测和趋势跟着上移;两行图卡要看全再往下滚。工具行一行放完。',
       Object.assign({}, top, { sampling: true, tilesUp: true, status: GOOD, trend: grouped({}) })),
+    page('04_实时监控.通讯间隔', '"通讯间隔"的下拉(2026-12-16 用户提的:原来每一档时间范围绑着一个通讯间隔——选 1 小时就 10 秒读一轮;现在和时间范围各管各的):每 1 / 2 / 5 / 10 / 30 秒、每 1 / 5 / 15 分钟,默认每 1 秒,记在本机(不分设备)。采样中改了下一轮就生效,不动曲线;历史库照旧每轮存一条。下拉框下面放不下,组件库把它翻到了上面;八档全露出来,不用滚。',
+      Object.assign({}, interval, { trend: grouped({ intervalOpen: true }) }), [pollIntervalDrop(INTERVAL_X, INTERVAL_Y)]),
     page('04_实时监控.联动', '鼠标停在任意一张图上:所有图同一条竖虚线(同一个时刻),旁边只有一个提示框,列出这一刻每条曲线的值和单位。这一帧画成滚到底的样子。',
       link, [trendTooltip(521, 651 + shift(link))]),
     page('04_实时监控.曲线选择', '"曲线"下拉(换成 8 条曲线的设备):每条一行,勾上 = 显示;列表最多露出 5 行、多了滚动;最下面一行是全选 / 全不选 / 重新自动分组。同单位的 4 路压力合在一张图里。曲线再多工具行也还是一行。按钮上的数字是显示中的条数(勾掉一条就是 7)。这台设备没有"状态展示"是"是"的参数,所以没有状态监测这一栏,页面也不用滚。',

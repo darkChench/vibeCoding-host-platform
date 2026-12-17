@@ -2,8 +2,8 @@ import { api } from '../api'
 import type { ParamDef, PollState } from '../api'
 import type { ParamValue } from '../../../shared/protocol'
 import { TrendController } from '../components/trend/TrendController'
-import { TIME_RANGES } from '../components/trend/timeRanges'
-import { trimToHorizon, type CurveDef } from '../components/trend/trendMath'
+import { DEFAULT_POLL_INTERVAL, TIME_RANGES, isPollInterval } from '../components/trend/timeRanges'
+import { thinPoints, trimToHorizon, type CurveDef } from '../components/trend/trendMath'
 import { errorText, on } from '../lib/hmi'
 import { createStore } from '../lib/store'
 import { currentDevice } from './devices'
@@ -67,15 +67,48 @@ export const trendController = new TrendController()
  */
 export const monitorNotice = createStore<{ id: number; text: string; tone: 'error' | 'warning' } | null>(null)
 
-/** 每条曲线最多留多少个点（各档位都到不了，防万一） */
+/** 每条曲线最多留多少个点。通讯间隔和时间范围拆开之后会到（1 秒读一轮、看 1 天是 86,400 个点），到了就抽稀（thinPoints） */
 const TREND_POINTS = 4000
+
+/** 通讯间隔记在本机的键（单位秒） */
+const INTERVAL_KEY = 'vibe-hmi:poll-interval'
+
+function readInterval(): number {
+  try {
+    const value = Number(window.localStorage.getItem(INTERVAL_KEY))
+    return isPollInterval(value) ? value : DEFAULT_POLL_INTERVAL
+  } catch {
+    return DEFAULT_POLL_INTERVAL
+  }
+}
+
+/**
+ * 通讯间隔（秒）：每隔多久读一轮设备，读数卡、状态监测、曲线、历史库都按这个节奏。
+ * 2026-12-16 用户定了：它由用户自己设置（实时监控页工具行的下拉框），不跟着时间范围走；记在本机、不分设备
+ */
+export const pollInterval = createStore<number>(readInterval())
+trendController.setPollInterval(pollInterval.get())
+
+/** 换通讯间隔：记下来；正在采样就让后台从下一轮起按新的读（曲线不清） */
+export function setPollInterval(seconds: number): void {
+  if (!isPollInterval(seconds) || seconds === pollInterval.get()) return
+  pollInterval.set(seconds)
+  try {
+    window.localStorage.setItem(INTERVAL_KEY, String(seconds))
+  } catch {
+    // 存不下就算了，这一回照样能用
+  }
+  trendController.setPollInterval(seconds)
+  const { deviceId } = monitorData.get()
+  if (pollState.get()?.running && deviceId) restart(deviceId)
+}
 
 let started = false
 let noticeId = 0
 
-/** 开始采样：告诉后台轮询哪台设备、隔多久读一轮 */
-export async function startPolling(deviceId: string, intervalS: number): Promise<void> {
-  pollState.set(await api.poll.start({ device_id: deviceId, interval_s: intervalS }))
+/** 开始采样：告诉后台轮询哪台设备、隔多久读一轮（通讯间隔，用户选的那个） */
+export async function startPolling(deviceId: string): Promise<void> {
+  pollState.set(await api.poll.start({ device_id: deviceId, interval_s: pollInterval.get() }))
 }
 
 export async function stopPolling(): Promise<void> {
@@ -108,15 +141,15 @@ export function refreshMonitor(): void {
   if (deviceId) fetchParams(deviceId)
 }
 
-/** 换档位：不同档位读的间隔不一样，旧数据和新的接不上，清掉；正在采样就换成新的间隔（下一轮生效） */
+/**
+ * 换时间范围：只换"看多久"，曲线不清空、通讯间隔不动（2026-12-16 用户定的；原来每一档带一个间隔，换档位要清空重画）。
+ * 横轴回到"现在"：没在采样时停在最后一个点（一个点都没有时停在进这一页的那一刻），采样中下一轮来了接着走
+ */
 export function setMonitorRange(next: number): void {
   const data = monitorData.get()
-  for (const points of data.points.values()) points.length = 0
-  // 横轴回到"现在"：没在采样时停在换档位的那一刻，采样中下一轮来了接着走
-  monitorData.set({ ...data, range: next, latest: {}, lastTick: null, anchor: Date.now(), revision: data.revision + 1 })
+  monitorData.set({ ...data, range: next, revision: data.revision + 1 })
   trendController.setRange(TIME_RANGES[next])
   pushSource()
-  if (pollState.get()?.running) restart(data.deviceId, next)
 }
 
 /** 清空曲线和读数 */
@@ -169,16 +202,16 @@ function fetchParams(deviceId: string): void {
         stopPolling().then(undefined, (error) => notify(`没能停止采样：${errorText(error)}`))
         notify('已停止采样：这台设备没有采样参数', 'warning')
       } else if (changed) {
-        restart(deviceId, data.range)
+        restart(deviceId)
       }
     },
     (error) => notify(`读取采样参数失败：${errorText(error)}`)
   )
 }
 
-/** 正在采样的时候换设备、换档位：让后台从下一轮起读新的 */
-function restart(deviceId: string, range: number): void {
-  api.poll.start({ device_id: deviceId, interval_s: TIME_RANGES[range].interval }).then(
+/** 正在采样的时候换设备、换通讯间隔、参数名单变了：让后台从下一轮起按新的读 */
+function restart(deviceId: string): void {
+  api.poll.start({ device_id: deviceId, interval_s: pollInterval.get() }).then(
     pollState.set,
     (error) => notify(`没能开始采样：${errorText(error)}`)
   )
@@ -202,7 +235,8 @@ function receive(tick: PollTick): void {
     }
     if (info.ok && info.value !== null) {
       points.push([tick.at, typeof info.value === 'number' ? info.value : Number(info.value)])
-      if (points.length > TREND_POINTS) points.splice(0, points.length - TREND_POINTS)
+      // 点太多了就抽稀（不是丢最早的：间隔短、范围长时，最早的点还得留着看）
+      if (points.length > TREND_POINTS) data.points.set(name, (points = thinPoints(points)))
     }
   }
   monitorData.set({ ...data, latest: tick.values, lastTick: tick.at })

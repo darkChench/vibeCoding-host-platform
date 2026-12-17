@@ -1,7 +1,7 @@
 'use strict';
 // 页面规格 05、06、08:状态策略、参数配置、报警记录。(国网配置 07 在 page-gw.js)
 const L = require('./lib');
-const { C, T, Icon, Row, Col, Tag, Button, Select, Input, Segmented, Field, InfoRow, Card, Table, MetricGrid, Page, Dialog } = L;
+const { C, T, Icon, Row, Col, Tag, Button, Select, Input, Segmented, Field, InfoRow, Card, Table, Pagination, ResizeLines, MetricGrid, Page, Dialog } = L;
 const { PARAMS, ALARMS } = require('./data');
 
 const spec = (key, section, frames) => ({ page: '页面', section, key, cols: 1, frames });
@@ -77,10 +77,21 @@ const paramTools = () => [
 ];
 // 参数表:参数名那一格比别的列宽(放得下用户配置里最长的名字,如 snpm602b_press);说明占剩下的。
 // 2026-12-15 起名字后面不再带"关联 N 台"的标签(用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选"),列宽没动
+// 2026-12-16 起表头能拖之后,界面按自己的规矩算每一列多宽:没拖过的按默认宽度排,多出来的给"说明"(占剩下的那一列);放不下时
+// "说明"先缩到自己的最窄,还不够没拖过的列按同一个比例一起缩。1280 宽的窗口里表格 952 宽(勾选列 44),默认的 176 + 110 + … + 130
+// 放不下,实际是下面这一组(照界面的 fitColumnWidths 算的):参数名 168、显示名 105、地址 72、分类 80、类型 80、权限 57、单位 69、
+// 小数 53、范围 124、说明 100(它的最窄)
 const PARAM_COLUMNS = [
-  { title: '参数名', w: 176, mono: true }, { title: '显示名', w: 110 }, { title: '地址', w: 76, mono: true }, { title: '分类', w: 84 },
-  { title: '类型', w: 80, mono: true }, { title: '权限', w: 60 }, { title: '单位', w: 72 }, { title: '小数', w: 56, align: 'right' },
-  { title: '范围', w: 130 }, { title: '说明' },
+  { title: '参数名', w: 168, mono: true }, { title: '显示名', w: 105 }, { title: '地址', w: 72, mono: true }, { title: '分类', w: 80 },
+  { title: '类型', w: 80, mono: true }, { title: '权限', w: 57 }, { title: '单位', w: 69 }, { title: '小数', w: 53, align: 'right' },
+  { title: '范围', w: 124 }, { title: '说明', w: 100 },
+];
+// "显示名"拖到 156 之后(别的没拖过的列按同一个比例让了一点;同样照 fitColumnWidths 算的)。"拖列宽"那一帧用。
+// 拖到 200 的话"小数"那一列会缩到最窄的 44,表头的字放不下,所以这一帧只拖到放得下那条长显示名的宽度
+const PARAM_COLUMNS_DRAG = [
+  { title: '参数名', w: 153, mono: true }, { title: '显示名', w: 156 }, { title: '地址', w: 68, mono: true }, { title: '分类', w: 73 },
+  { title: '类型', w: 80, mono: true }, { title: '权限', w: 52 }, { title: '单位', w: 63 }, { title: '小数', w: 49, align: 'right' },
+  { title: '范围', w: 113 }, { title: '说明', w: 101 },
 ];
 // 一条参数(data.js 里 PARAMS 那样的数组)变成表里的一行
 const paramRow = (p) => [p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]];
@@ -104,13 +115,36 @@ const OTHER = [
 ];
 // 变送器2 关联之后表里的六行:前三条是从变送器1 关联来的
 const ROWS2 = PARAMS.slice(0, 3).map(paramRow).concat(OWN2.map(paramRow));
+// 变送器1 的参数多了一页放不下("分页""拖列宽"两帧用的;2026-12-16 起这一张表分页,每页 10 / 20 / 30 / 100 条,默认 10):
+// 在真实的那八条后面再编七条,一共十五条(两页)。第三条的显示名故意很长——用户的截图里就是它被截断
+const PARAMS_MORE = [
+  ['sample_period', '采样周期', '1016', '配置参数', 'uint16', '读写', 'ms', '0', '200 ~ 5000', ''],
+  ['device_addr', '设备地址', '1018', '配置参数', 'uint16', '读写', '-', '0', '1 ~ 247', ''],
+  ['preheat_ok', '所有通道预热成功状态', '1020', '状态参数', 'uint16', '只读', '-', '0', '', '状态展示选了"是"'],
+  ['relay', '继电器', '1022', '配置参数', 'uint16', '读写', '-', '0', '', ''],
+  ['flow', '流量', '1024', '采样参数', 'float32', '只读', 'm3/h', '2', '', ''],
+  ['tank_level', '罐位', '1026', '采样参数', 'float32', '只读', 'mm', '1', '', ''],
+  ['backup_pressure', '备用压力', '1028', '采样参数', 'float32', '只读', 'MPa', '4', '', ''],
+];
+// 第 1 页的十行:默认列宽下那条长显示名被截断(格子里的文字不折行、超出截断),拖宽之后露出来
+const LONG_NAME = PARAMS_MORE[2][1];
+const pageOne = (label) => PARAMS.map(paramRow).concat(PARAMS_MORE.map((p) => paramRow(p.slice(0, 1).concat([label], p.slice(2))))).slice(0, 10);
+const PARAMS_PAGED = pageOne(LONG_NAME.slice(0, 5) + '…');
+const PARAMS_PAGED_WIDE = pageOne(LONG_NAME);
+// 拖列宽时两道线的坐标(帧的 overlay 用绝对坐标;2026-12-16 晚上推上去之后在 Figma 里量的,和预演差 1 ～ 6):表格左缘 285、勾选列 44、
+// 参数名 153、显示名 156 → 右缘 638;表头从 193 起,表格底边 598(十行都在)
+const PARAM_GUIDE_X = 638;
+const PARAM_TABLE = { top: 193, bottom: 598 };
 
 const listCard = (rows, o = {}) => Card({
   title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'), extra: paramTools(),
   // 空态里的两个都是次要按钮:这一页的主按钮是表单的"保存定义"
   children: [o.empty
     ? L.Empty('「变送器2」还没有参数', { h: 'hug', button: Row([Button('从其他设备关联参数', { icon: 'link' }), Button('自己新增一条', { icon: 'plus' })], { name: '空态操作', gap: 8 }) })
-    : Table({ checkbox: true, checked: o.checked || [], rowH: 36, columns: PARAM_COLUMNS, rows })],
+    : Table({ checkbox: true, checked: o.checked || [], rowH: 36, columns: o.columns || PARAM_COLUMNS, rows }),
+    // o.pagination 是表格下面的分页条(一共 10 条以内不画,调用方不传就是没有)。要调用 Pagination:2026-12-16 晚上第一遍把这个参数对象直接放进来了,
+    // 构建器把它画成一个默认 100 高的空画框——卡片下面多出一块空白、分页条没出来
+    o.pagination ? Pagination(o.pagination) : null],
 });
 const formRow = (items) => fields(items.map(([label, control]) => stacked(label, control)));
 const filled = (value) => Input(value, { w: 'fill' });
@@ -138,7 +172,8 @@ const formCard = (o = {}) => Card({
 });
 const paramsPage = (o) => Page(Object.assign({
   active: 'params', connected: true, tags: o.tags || L.TAGS, title: '参数配置',
-  actions: [T('设备', { color: C.sub }), Select(o.device + ' (slave 1)', { w: 200, name: '当前设备' })],
+  // 2026-12-16 页头右边多了"从寄存器管理系统导入"(设备下拉框左边):卡头本来就快满了,放不进去
+  actions: [Button('从寄存器管理系统导入', { kind: 'secondary', icon: 'download', name: '导入参数' }), T('设备', { color: C.sub }), Select(o.device + ' (slave 1)', { w: 200, name: '当前设备' })],
 }, o));
 // 变送器2 关联之后的样子("关联之后"和"关联参数.被占用"两帧的底)
 const linkedPage = (o) => paramsPage(Object.assign({
@@ -199,6 +234,89 @@ const TAGS2_LINKED = Object.assign({}, L.TAGS, { monitor: { text: '5 点' } });
 const SUB2 = '变送器2 · Modbus RTU 参数定义';
 const EMPTY_BODY = [listCard([], { empty: true }), formCard()];
 
+/* ---- 从寄存器管理系统导入参数(用户 2026-12-16 给的任务书;界面先做的,设计稿同日傍晚补) ---- */
+// 三种样子都在一个对话框里,都在整扇窗口里居中:连接设置(560 宽)→ 选产品(920 宽)→ 勾选寄存器(920 宽)
+const IMPORT_TITLE = '从寄存器管理系统导入参数';
+const SERVER = 'http://192.168.0.188:8080';
+const importBody = [listCard(PARAMS.map(paramRow), { checked: [0] }), formCard()];
+const importPage = (name, note, overlay) => paramsPage({ name, note, overlay, device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING, body: importBody });
+const regmgrSettings = () => Dialog({
+  title: IMPORT_TITLE, w: 560, name: '对话框/导入参数.连接设置',
+  body: [
+    T('先填寄存器管理系统的连接设置。密码只存在这台电脑上，保存后不显示明文。'),
+    Col([
+      Field('服务器地址', Input(SERVER, { w: 'fill', name: '服务器地址' }), { labelW: 88 }),
+      Field('用户名', Input('', { w: 'fill', name: '用户名' }), { labelW: 88 }),
+      Field('密码', Input('', { w: 'fill', name: '密码', suffix: Icon('eye', 16, C.sub) }), { labelW: 88 }),
+      // 两个框都是空的:界面里没有占位文字(密码只在存过之后才提示「已保存,留空就是不改」);字段之间 8(2026-12-16 晚上照截图改的,原来 12)
+    ], { name: '连接设置', w: 'fill', gap: 8 }),
+  ],
+  buttons: [Button('测试连接', { icon: 'plug' }), Button('保存', { kind: 'primary', icon: 'save' })],
+});
+// 顶上那一行:连的是哪个地址、哪个账号(连得上是绿色的勾 + "已连接");右边是"修改"
+const regmgrConnected = () => Row([
+  Icon('circleCheck', 14, C.success), T('已连接：' + SERVER + ' · admin'),
+  Row([], { name: '撑开', grow: 1, h: 1 }), Button('修改', { kind: 'ghost', size: 'sm' }),
+], { name: '连接情况行', w: 'fill', gap: 8, crossAlign: 'center' });
+const radio = (on) => Row(on ? [{ type: 'rect', name: '点', w: 8, h: 8, radius: 4, fill: C.primary }] : [], {
+  name: '单选', w: 16, h: 16, radius: 8, align: 'center', crossAlign: 'center', stroke: C.primary, strokeWeight: on ? 2 : 1,
+});
+// 产品表:一行一个(单选),名称后面带"已停用"的灰标签
+const PRODUCTS = [['变压器A', 'TX-100', '12 条', false], ['空产品', 'E-1', '0 条', false], ['开关柜B', 'KG-20', '0 条', true]];
+const regmgrProducts = () => Dialog({
+  title: IMPORT_TITLE, w: 920, name: '对话框/导入参数.选产品',
+  body: [
+    regmgrConnected(),
+    T('选一个产品：把它名下启用的寄存器导入「变送器1」的参数。'),
+    Table({
+      // 行高 44(界面里这一张表是组件库默认的内边距 11,量出来每行 45 = 44 + 1 的行线;设计稿的 rowH 不含行线,写 44。2026-12-16 晚上照截图改的,原来 40)
+      rowH: 44, name: '产品表',
+      columns: [{ title: '', w: 44 }, { title: '产品名称' }, { title: '型号', w: 200 }, { title: '寄存器', w: 100, align: 'right' }],
+      rows: PRODUCTS.map((p) => [
+        radio(false),
+        p[3] ? Row([T(p[0]), Tag('已停用')], { name: '产品名', gap: 6, crossAlign: 'center' }) : T(p[0]),
+        T(p[1]), T(p[2], { align: 'right' }),
+      ]),
+    }),
+  ],
+  buttons: [Button('取消', { kind: 'secondary' }), Button('下一步', { kind: 'primary', disabled: true })],
+});
+// 寄存器清单:前七列定宽,"能不能导入"占剩下的(放得下"地址已被参数「pressure」占用"——原因是重点,不截断)。
+// 界面里原来是 68 / 150 / 104 / 76 / 52 / 64 / 84、占剩下的 230;2026-12-16 晚上对照的时候"导入后的分类"两边都改成 100
+// (表头六个字 70 宽,84 的时候压到了右边的内边距;设计稿的格子里也放不下)、"变量名"让到 136,占剩下的 228(RegmgrImportDialog.tsx 同步改了)
+// 能导入的默认都勾上、写着绿色的"可以导入";不能导入的行勾选框和字都是次要色、勾不了,最右边红字写原因。只露出七行,其余的在表里滚动
+const REG_COLUMNS = [
+  { title: '地址', w: 68, mono: true }, { title: '变量名', w: 136, mono: true }, { title: '中文名', w: 104 }, { title: '类型', w: 76, mono: true },
+  { title: '读写', w: 52 }, { title: '单位', w: 64 }, { title: '导入后的分类', w: 100 }, { title: '能不能导入' },
+];
+const REG_MONO = [true, true, false, true, false, false, false];
+const REGISTERS = [
+  ['2', 'backup_pressure', '备用压力', 'float32', '只读', '无', '采样参数', '地址已被参数「pressure」占用'],
+  ['100', 'oil_temp', '油温', 'float32', '只读', '℃', '采样参数', ''],
+  ['102', 'load_rate', '—', 'uint16', '只读', '无', '采样参数', ''],
+  ['104', 'set_point', '设定值', 'int16', '读写', 'kV', '配置参数', ''],
+  ['106', 'big_count', '大计数', 'int32', '只读', '无', '采样参数', ''],
+  ['108', 'serial_no', '序列号', 'uint32', '只读', '无', '采样参数', ''],
+  ['110', 'device_name', '设备名', 'char', '—', '—', '—', '字符串或字节数组，上位机不支持'],
+];
+const regRow = (r) => r.slice(0, 7)
+  .map((v, i) => (r[7] ? T(v, { style: 'caption', color: C.sub, mono: REG_MONO[i] }) : v))
+  .concat([Row([Icon(r[7] ? 'x' : 'check', 12, r[7] ? C.danger : C.success), T(r[7] || '可以导入', { style: 'caption', color: r[7] ? C.danger : C.success, name: '能不能导入' })], { name: '能不能导入', gap: 6, crossAlign: 'center' })]);
+const regmgrRegisters = () => Dialog({
+  title: IMPORT_TITLE, w: 920, name: '对话框/导入参数.勾选寄存器', footNote: '已勾选 7 条',
+  body: [
+    regmgrConnected(),
+    // "‹ 换一个产品"是小号的文字按钮:32 高、12 的字、主要色,左右各 12(界面里量的);这一行因为它是 32 高(2026-12-16 晚上改的,原来只有 22)
+    Row([
+      Row([Icon('chevronLeft', 16, C.text), T('换一个产品', { style: 'caption' })], { name: '按钮/换一个产品', h: 32, padding: [0, 12], gap: 8, crossAlign: 'center' }),
+      T('产品：变压器A（TX-100）', { bold: true }), T('· 启用的寄存器 12 条', { color: C.sub }),
+    ], { name: '产品行', w: 'fill', gap: 8, crossAlign: 'center' }),
+    Row([Button('全选', { size: 'sm' }), Button('全不选', { size: 'sm' }), Row([], { name: '撑开', grow: 1, h: 1 }), T('能导入的 7 条，不能导入的 5 条', { style: 'caption', color: C.sub, name: '统计' })], { name: '清单工具行', w: 'fill', gap: 8, crossAlign: 'center' }),
+    Table({ checkbox: true, headerChecked: true, checked: [1, 2, 3, 4, 5], disabled: [0, 6], rowH: 36, columns: REG_COLUMNS, rows: REGISTERS.map(regRow), name: '寄存器清单' }),
+  ],
+  buttons: [Button('取消', { kind: 'secondary' }), Button('导入 7 条', { kind: 'primary', icon: 'download' })],
+});
+
 function params() {
   return spec('P06_params', '06 参数配置', [
     paramsPage({
@@ -232,6 +350,27 @@ function params() {
     linkedPage({
       name: '06_参数配置.关联之后',
       note: '关联之后:变送器2 的表里，前三条是从变送器1 关联来的(表里不带标签;"关联 1 台"只在编辑关联着的参数时出现在表单标题旁,2026-12-15 起表里不标了)。勾一条点"编辑勾选":表单标题旁写明保存后哪几台一起改，右下角的"解除关联"让这台设备改成独立的一份(别的设备不动)。删除只删这台设备上的。',
+    }),
+    importPage('06_参数配置.导入参数',
+      '点了页头的"从寄存器管理系统导入"(2026-12-16 用户给的任务书):寄存器管理系统(他另一个项目,局域网里的网页服务)里每个产品名下录好了寄存器,选产品、勾寄存器,一次导成这台设备的参数;导入之后两边不再联动。按钮在页头右边(设备下拉框左边)而不是卡头——1280 宽的窗口里卡头放不下。第一次用先填连接设置(560 宽):服务器地址默认填好、用户名、密码;"测试连接"的结果另弹一个框;密码只存在这台电脑上,保存后不显示明文,没配置过时没有"取消"。见后面两帧。',
+      regmgrSettings()),
+    importPage('06_参数配置.导入参数.选产品',
+      '连上之后选产品(920 宽):顶上一行是"已连接：地址 · 用户名"和"修改";产品一行一个(名称、型号、寄存器条数),已停用的排在后面、带灰标签;单选,主操作"下一步"(没选时是灰的)。',
+      regmgrProducts()),
+    importPage('06_参数配置.导入参数.勾选寄存器',
+      '勾选寄存器(920 宽):产品名和"换一个产品";工具行"全选""全不选";清单最多露出七行、多了在里面滚动。能导入的默认都勾上、写着绿色的"可以导入";不能导入的(字符串这类、名字当不了参数名、名字或地址在这台设备上已被占用)是灰的、勾不了,最右边红字写原因。左下角"已勾选 n 条",主操作"导入 n 条"。导入后轻提示"已导入 n 条到「设备」",有跳过的另弹一个框列出是哪几条、为什么;参数表、侧栏的点数跟着变。',
+      regmgrRegisters()),
+    paramsPage({
+      name: '06_参数配置.分页', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '参数多了一页放不下(2026-12-16 用户提的,做法照寄存器管理系统):表格下面一条分页条——左边"共 N 条",右边上一页、页码、下一页和"每页几条"(10 / 20 / 30 / 100,默认 10,记在本机)。一共 10 条以内不画,和分页之前一样。勾选跨页保留,表头全选只选当前页;新增 / 关联 / 导入之后翻到新行所在的那一页。表头每一列的文字右边有一条 9 宽的把手,平时看不见,鼠标停上去或拖动时是一道主色的竖线(见下一帧)。格子里的文字不折行、超出截断(第三行那个长显示名);双击任何一格复制全文。',
+      body: [listCard(PARAMS_PAGED, { pagination: { total: 15, page: 1, pages: [1, 2] } }), formCard()],
+    }),
+    paramsPage({
+      name: '06_参数配置.拖列宽', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '正在拖"显示名"这一列的列宽:按住表头右边的把手左右拖,把手上是一道主色的竖线,表格右缘有一条参考线跟着鼠标。这里从 105 拖到了 156,第三行那个长显示名露出来了;别的没拖过的列按同一个比例让了一点("说明"已经在最窄上)。拖过的列就是拖到的宽度、不再让;松手后记在本机,双击把手恢复默认宽度。',
+      body: [listCard(PARAMS_PAGED_WIDE, { columns: PARAM_COLUMNS_DRAG, pagination: { total: 15, page: 1, pages: [1, 2] } }), formCard()],
+      // 浮层要当 Page 的选项传:挂在节点上的 overlay 构建器不认(第一遍推上去两道线没画出来)
+      overlay: ResizeLines(PARAM_GUIDE_X, PARAM_TABLE.top, PARAM_TABLE.bottom),
     }),
   ]);
 }

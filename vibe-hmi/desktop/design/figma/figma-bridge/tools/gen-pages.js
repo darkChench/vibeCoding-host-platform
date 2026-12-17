@@ -6,7 +6,8 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const all = Object.assign({}, require('./pages-a'), require('./pages-b'), require('./page-gw'), require('./pages-c'), require('./page-studies'));
+// page-industrial 是 2026-12-16 的「工业主题提案」(新开一页、深浅两套,和原来的 100 帧互不影响)
+const all = Object.assign({}, require('./pages-a'), require('./pages-b'), require('./page-gw'), require('./pages-c'), require('./page-studies'), require('./page-industrial'));
 const wanted = process.argv[2] ? process.argv[2].split(',') : Object.keys(all);
 for (const key of wanted) {
   if (!all[key]) {

@@ -169,6 +169,8 @@ export function TrendPane({ controller, card, window, hover, height, others, dra
       style={{ height }}
       data-card={card.id}
       data-curves={card.curves.map((curve) => curve.name).join(',')}
+      // 这张图的曲线在窗口里一共留着多少个点（给自动检查读：换时间范围、换通讯间隔时曲线不该清空）
+      data-points={card.series.reduce((total, line) => total + line.points.length, 0)}
       data-y-min={card.y?.min}
       data-y-max={card.y?.max}
       data-window-start={window[0]}

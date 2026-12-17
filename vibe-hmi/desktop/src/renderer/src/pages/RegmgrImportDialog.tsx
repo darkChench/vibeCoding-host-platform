@@ -94,7 +94,8 @@ const productColumns: TableProps<RegmgrProduct>['columns'] = [
 ]
 
 // 寄存器清单：前七列定宽，"能不能导入"占剩下的（放得下"地址已被参数「backup_pressure」占用"——原因是这一列的重点，
-// 不截断）。地址、变量名、类型用等宽字
+// 不截断）。地址、变量名、类型用等宽字。"导入后的分类"2026-12-16 晚上从 84 加宽到 100（表头六个字 70 宽，84 的时候压到了右边的内边距；
+// 设计稿里也是 100），让出来的从"变量名"扣（150 → 136，最长的 backup_pressure 还放得下）
 const registerColumns: TableProps<RegmgrItem>['columns'] = [
   {
     title: '地址',
@@ -106,7 +107,7 @@ const registerColumns: TableProps<RegmgrItem>['columns'] = [
   {
     title: '变量名',
     key: 'varName',
-    width: 150,
+    width: 136,
     ellipsis: { showTitle: false },
     onCell: muted,
     render: (_, row) => (
@@ -125,7 +126,7 @@ const registerColumns: TableProps<RegmgrItem>['columns'] = [
   },
   { title: '读写', key: 'access', width: 52, onCell: muted, render: (_, row) => row.param?.access ?? '—' },
   { title: '单位', key: 'unit', width: 64, ellipsis: true, onCell: muted, render: (_, row) => row.param?.unit ?? '—' },
-  { title: '导入后的分类', key: 'category', width: 84, onCell: muted, render: (_, row) => row.param?.category ?? '—' },
+  { title: '导入后的分类', key: 'category', width: 100, onCell: muted, render: (_, row) => row.param?.category ?? '—' },
   { title: '能不能导入', key: 'addable', render: (_, row) => <Addable row={row} /> },
 ]
 
@@ -168,7 +169,8 @@ export function RegmgrImportDialog({
   deviceName: string
   onClose: () => void
   /** 导入成功了（哪怕一条都没加进来）：界面重新读一遍（参数表、侧边栏的采样点数、设备表里的参数个数都要跟着变） */
-  onImported: () => Promise<void> | void
+  /** 导入成功之后；带着导进来的参数名（页面靠它翻到新行所在的那一页） */
+  onImported: (added: string[]) => Promise<void> | void
 }) {
   const { message } = useFeedback()
   const toast = useRef(message)
@@ -344,7 +346,7 @@ export function RegmgrImportDialog({
       if (added.length) toast.current.success(`已导入 ${added.length} 条到「${deviceName}」`)
       else toast.current.warning(`一条都没有导入到「${deviceName}」`)
       if (skipped.length) showSkipped(skipped, added.length)
-      await onImported()
+      await onImported(added)
     } catch (failure) {
       toast.current.error(`导入失败：${errorText(failure)}`)
     } finally {

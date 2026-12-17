@@ -8,7 +8,7 @@ import { DeviceSelect } from '../components/DeviceSelect'
 import { StatusStrip } from '../components/StatusStrip'
 import { TrendArea } from '../components/trend/TrendArea'
 import { useTrend } from '../components/trend/TrendController'
-import { TIME_RANGES } from '../components/trend/timeRanges'
+import { POLL_INTERVALS, TIME_RANGES } from '../components/trend/timeRanges'
 import { ControlLabel, EmptyHint, IconButton, Metric, PageHeader, StatusTag } from '../components/ui'
 import { useFeedback } from '../lib/feedback'
 import { errorText } from '../lib/hmi'
@@ -17,9 +17,11 @@ import { devices, setCurrentDevice } from '../state/devices'
 import {
   clearMonitor,
   monitorData,
+  pollInterval,
   pollState,
   refreshMonitor,
   setMonitorRange,
+  setPollInterval,
   startPolling,
   stopPolling,
   trendController,
@@ -42,7 +44,7 @@ import type { PageId } from './registry'
  *
  * 内容的档次：
  *   一级  "开始采样"——没开始时它是这一页唯一的主操作；开始以后变成"暂停"
- *   二级  画法、曲线、自动量程、时间范围、"清除"
+ *   二级  画法、曲线、自动量程、时间范围、通讯间隔、"清除"
  * 轮询在后台里跑，采样中的数据、趋势区的状态都放在页面外面（state/monitor.ts）：切到别的页面采样不停，导航栏那一项显示"采集中"；
  * 回到这一页是离开时的样子。要停就回到这一页按"暂停"
  */
@@ -59,6 +61,7 @@ export function MonitorPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const running = useStore(pollState)?.running ?? false
   const dark = useStore(themeState) === 'dark'
   const { deviceId, params, statusParams, latest, lastTick, range } = useStore(monitorData)
+  const interval = useStore(pollInterval)
   const trendState = useTrend(trendController)
 
   const palette = useMemo(() => chartColors(dark), [dark])
@@ -80,11 +83,10 @@ export function MonitorPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     writeFlag(STATUS_KEY, statusCollapsed)
   }, [statusCollapsed])
 
-  /** index 是时间范围的档位；换档位时要把新的档位传进来（这时 range 还没更新） */
-  async function start(index = range): Promise<void> {
+  async function start(): Promise<void> {
     if (!deviceId) return
     try {
-      await startPolling(deviceId, TIME_RANGES[index].interval)
+      await startPolling(deviceId)
     } catch (error) {
       message.error(`没能开始采样：${errorText(error)}`)
     }
@@ -233,6 +235,9 @@ export function MonitorPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                 ranges={TIME_RANGES}
                 range={range}
                 onChangeRange={setMonitorRange}
+                intervals={POLL_INTERVALS}
+                interval={interval}
+                onChangeInterval={setPollInterval}
                 running={running}
                 onStart={() => void start()}
                 onPause={() => void pause()}

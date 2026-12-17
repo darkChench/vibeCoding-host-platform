@@ -11,13 +11,13 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { ROOT, readTokens, readPage, makePayload } = require('./payload');
+const { ROOT, readTokens, themeOpts, readPage, makePayload } = require('./payload');
 
 const BRIDGE = 'D:/04_AI_worksapce/24_LVGL/figma-bridge/tools/bridge.js';
 const FILE_KEY = 'NeDkc5cAgzkHcsCOYbqgAv'; // Figma 文件"上位机"
 const FILE_NAME = '上位机';
 const GUARD = "if (figma.root.name !== '" + FILE_NAME + "') throw new Error('目标文件不对,中止: ' + figma.root.name + '(这一步只许跑在「" + FILE_NAME + "」里)');\n";
-const THEMES = { light: '浅色', dark: '深色' };
+const THEMES = { light: '浅色', dark: '深色', industrialLight: '工业浅色', industrial: '工业深色' };
 const OUT = path.join(ROOT, 'out');
 const command = process.argv[2];
 const only = (process.argv[3] || '').split(',').filter(Boolean);
@@ -71,30 +71,40 @@ function payloadPath(key, theme) {
 // 整理分区:每页"浅色 | 深色"并排,按页码往下排;顺手删掉空白的 Page 1;最后列出每帧的 id
 const TIDY_CODE = `
 const GAP = 80;
-const pageNames = ['页面', '组件与样式'];
+// 2026-12-16 起多了「工业主题提案」一页(深浅两套的后缀是"工业浅色 / 工业深色");一行里按 浅色 → 深色 → 工业浅色 → 工业深色 从左往右排
+const pageNames = ['页面', '组件与样式', '工业主题提案'];
+const SUFFIX = { '浅色': 'light', '深色': 'dark', '工业浅色': 'industrialLight', '工业深色': 'industrial' };
+const ORDER = ['light', 'dark', 'industrialLight', 'industrial'];
 const pages = figma.root.children.filter((p) => p.type === 'PAGE' && pageNames.indexOf(p.name) >= 0);
 const rows = [];
 const frames = {};
+const themeOf = (name) => { const m = / · ([^·]+)$/.exec(name); return m && SUFFIX[m[1]] ? { base: name.slice(0, m.index), theme: SUFFIX[m[1]] } : null; };
 for (const pg of pages) {
   if (!pg.loaded) await pg.loadAsync();
   const secs = pg.children.filter((n) => n.type === 'SECTION');
+  const known = secs.map((s) => ({ s, info: themeOf(s.name) })).filter((x) => x.info);
   const order = [];
-  for (const s of secs) { const base = s.name.replace(/ · (浅色|深色)$/, ''); if (!order.includes(base)) order.push(base); }
+  for (const x of known) if (!order.includes(x.info.base)) order.push(x.info.base);
   order.sort();
   let y = 0;
   for (const base of order) {
-    const light = secs.find((s) => s.name === base + ' · 浅色');
-    const dark = secs.find((s) => s.name === base + ' · 深色');
-    if (light) { light.x = 0; light.y = y; }
-    if (dark) { dark.x = (light ? light.width : 0) + GAP; dark.y = y; }
-    const h = Math.max(light ? light.height : 0, dark ? dark.height : 0);
-    rows.push(pg.name + ' / ' + base + ' y=' + y + ' h=' + Math.round(h) + (light ? '' : ' (没有浅色)') + (dark ? '' : ' (没有深色)'));
+    let x = 0;
+    let h = 0;
+    const names = [];
+    for (const theme of ORDER) {
+      const hit = known.find((z) => z.info.base === base && z.info.theme === theme);
+      if (!hit) continue;
+      hit.s.x = x; hit.s.y = y;
+      x += hit.s.width + GAP;
+      h = Math.max(h, hit.s.height);
+      names.push(theme);
+    }
+    rows.push(pg.name + ' / ' + base + ' y=' + y + ' h=' + Math.round(h) + ' (' + names.join(' + ') + ')');
     y += h + GAP;
   }
-  for (const s of secs) {
-    const theme = / · 深色$/.test(s.name) ? 'dark' : 'light';
-    for (const f of s.children) if (f.type === 'FRAME') frames[theme + '|' + f.name] = f.id;
-  }
+  for (const x of known) for (const f of x.s.children) if (f.type === 'FRAME') frames[x.info.theme + '|' + f.name] = f.id;
+  // 名字里不带主题后缀的分区不是这套管线排的,位置不动;它的帧按浅色记下
+  for (const s of secs) if (!themeOf(s.name)) for (const f of s.children) if (f.type === 'FRAME') frames['light|' + f.name] = f.id;
 }
 // 空白的 Page 1 删掉;当前页不能删,所以先切到"页面"再删(删不掉也不算失败)
 const notes = [];
@@ -114,21 +124,22 @@ function expectedNames() {
 
 function buildPages() {
   execFileSync('node', [path.join(__dirname, 'gen-pages.js')], { cwd: ROOT, encoding: 'utf8' });
-  const tokens = readTokens();
   const steps = [];
   for (const key of pageKeys()) {
     if (only.length && !only.includes(key)) continue;
     const spec = readPage(path.join(ROOT, 'design', 'pages', key + '.json'));
-    for (const theme of Object.keys(THEMES)) {
+    // 规格写了 themes 就只推那几套(工业主题的提案只推工业浅色、工业深色);没写的照旧浅色、深色各一份
+    for (const theme of spec.themes || ['light', 'dark']) {
+      const tokens = readTokens(theme);
       const file = path.join(OUT, key + '_' + theme + '.js');
-      fs.writeFileSync(file, GUARD + makePayload(spec, tokens, { theme, section: spec.section + ' · ' + THEMES[theme] }), 'utf8');
+      fs.writeFileSync(file, GUARD + makePayload(spec, tokens, Object.assign({ theme, section: spec.section + ' · ' + THEMES[theme] }, themeOpts(theme))), 'utf8');
       steps.push({ tool: 'figma_execute', args: { code: '@' + payloadPath(key, theme), timeout: 240000, fileKey: FILE_KEY }, anyFile: true, timeoutMs: 260000 });
     }
   }
   const plan = path.join(OUT, 'plans', 'build_pages.json');
   fs.mkdirSync(path.dirname(plan), { recursive: true });
   fs.writeFileSync(plan, JSON.stringify(steps, null, 1), 'utf8');
-  console.log('推送 ' + steps.length + ' 步(' + steps.length / 2 + ' 页 × 浅色、深色)…');
+  console.log('推送 ' + steps.length + ' 步…');
   const { failures } = runPlan(path.relative(ROOT, plan).replace(/\\/g, '/'));
   failures.forEach((f) => console.log(f));
   tidy();

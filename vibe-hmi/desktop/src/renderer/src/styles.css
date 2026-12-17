@@ -1153,6 +1153,86 @@ body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
   z-index: 2;
 }
 
+/* ---------- 两张表的分页条、能拖的列宽（components/tableSettings.tsx，2026-12-16 用户提的）---------- */
+
+/* 包着表格的那一层：拖列宽时的参考线画在它上面 */
+.table-box {
+  position: relative;
+}
+
+/* 表头的把手：贴着格子右边缘、9 宽、整格高（表头格子自己是定位过的，把手直接挂在它里面）。
+   按住左右拖；双击恢复这一列的默认宽度。格子右边的内边距是 12，把手压不到文字 */
+#root .ant-table-thead > tr > th .th-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* 鼠标停上去、或者正在拖这一列时，在这一列的右边界亮一条竖线 */
+#root .ant-table-thead > tr > th .th-resizer::after {
+  content: '';
+  position: absolute;
+  top: 9px;
+  right: 4px;
+  bottom: 9px;
+  width: 1px;
+  background: transparent;
+}
+
+#root .ant-table-thead > tr > th .th-resizer:hover::after,
+#root .ant-table-thead > tr > th .th-resizer.is-on::after {
+  background: var(--color-primary);
+}
+
+/* 格子里的字不折行：列挤窄了就截断（停上去看全文；双击照样复制到全文），不把一行撑高 */
+#root .table-box .ant-table-tbody > tr > td {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* 拖动的时候：鼠标全程是调宽的样子，不要选中文字 */
+body.col-resizing,
+body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* 参考线：贯穿表格、跟着鼠标走的竖线，松手就删 */
+.col-resize-guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1px;
+  background: var(--color-primary);
+  pointer-events: none;
+}
+
+/* 分页条：左边"共 N 条"，右边页码和每页几条（照寄存器管理系统）；字和表格一样是 12，离表格 12 */
+#root .table-pagination {
+  display: flex;
+  flex-shrink: 0;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+#root .table-pagination .ant-pagination {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  margin: 0;
+}
+
+#root .table-pagination .ant-pagination-total-text {
+  margin-inline-end: auto;
+  color: var(--color-fg-secondary);
+}
+
 /* 挑选框的工具行：搜索框、来源设备下拉框和小号按钮一样是 32 高、12 的字（设计稿）。
    组件库的小号输入框、下拉框默认只有 27 高、14 的字（主题里只把小号按钮调成了 32），这里改它用的那几个变量 */
 body .ant-modal.hmi-dialog .picker-toolbar .ant-input-affix-wrapper {
@@ -1339,6 +1419,12 @@ body .ant-select-dropdown {
 
 body .ant-popover-container {
   border-radius: 10px;
+}
+
+/* 下拉列表（Select 展开的那一层）的底也是卡片色：深色主题里组件库默认给它亮一档的浮层色，和对话框、趋势区的弹出层
+   （都是卡片色）不是一块，设计稿里也是卡片色（2026-12-16 晚上对照"通讯间隔"那一帧时发现的） */
+body .ant-select-dropdown {
+  background: var(--color-surface);
 }
 
 /* 日志区的滚动条：鼠标不在上面时是透明的（设计稿里没有滚动条；滚轮和拖动照常可用） */
@@ -1875,14 +1961,6 @@ body .ant-popover.trend-popup .ant-popover-container {
 
 #root .ant-card.status-card.is-collapsed > .ant-card-body {
   padding: 0 20px 14px;
-}
-
-/* 卡头里列出是哪几个红灯的标签：最多 360 宽，长了截断，停上去看全 */
-.status-names {
-  max-width: 360px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 状态小格：灯 40 在左（隔 12），右边是名称（14 粗）和一行"读数 + 时刻 / 状态"；72 高，和读数卡同一种面（卡片色、细边、圆角 10） */
