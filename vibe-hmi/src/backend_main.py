@@ -44,7 +44,8 @@ def main(argv=None) -> int:
 
     server = rpc.RpcServer(out=protocol_out)
     # 启动 3 秒后按保留天数清理一次过期的历史数据和报警（和旧界面一样，不拖慢启动）
-    server.set_methods(api.build_methods(server, purge_on_start=3.0))
+    # 收尾时把串口日志里攒着的行写成一个文件（自动保存开着时）：后台正常退出走得到这一步，被强杀就写不了
+    server.set_methods(api.build_methods(server, purge_on_start=3.0, flush_serial_log=True))
     server.serve(stdin)
     return 0
 

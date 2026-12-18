@@ -1,13 +1,14 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react'
 import { Button, Card, Checkbox, Input, Popover, Segmented, Select, Tabs, theme } from 'antd'
 import type { TabsProps } from 'antd'
-import { ArrowUp, Bookmark, Eraser, Inbox, Plug } from '../components/icons'
+import { ArrowUp, Bookmark, Eraser, Inbox, Plug, Save } from '../components/icons'
 import { api } from '../api'
 import { errorText } from '../lib/hmi'
 import { formatBytes } from '../lib/format'
 import { useStore } from '../lib/store'
 import { serialState } from '../state/serial'
 import { describeFormat, serialSettings } from '../state/serialSettings'
+import { loadSerialLogSave } from '../state/serialLogSave'
 import {
   appendSerialLine,
   asciiToBytes,
@@ -24,6 +25,7 @@ import {
   type LogTab
 } from '../state/serialLog'
 import { ExtCommands } from '../components/ExtCommands'
+import { SerialLogSavePanel } from '../components/SerialLogSavePanel'
 import { EmptyHint, Kpi, PageHeader } from '../components/ui'
 
 /**
@@ -32,7 +34,7 @@ import { EmptyHint, Kpi, PageHeader } from '../components/ui'
  * 内容的档次：
  *   一级  日志区里的收发报文（来这一页就是为了看数据）
  *   二级  发送栏
- *   三级  页签（原始日志 / 诊断日志 / 通信统计）、时间戳、ASCII/HEX、扩展指令、清空
+ *   三级  页签（原始日志 / 诊断日志 / 通信统计）、时间戳、ASCII/HEX、扩展指令、日志保存、清空
  * 主操作是"发送"，而且只在连上以后才是：没连上时全屏的主操作是顶栏的"连接"。
  *
  * 日志区的行不按宽度折行，只在报文里的换行符处断开，所以行高由内容决定，
@@ -78,6 +80,7 @@ export function SerialPage() {
   const [showTimestamp, setShowTimestamp] = useState(true)
   const [display, setDisplay] = useState<DisplayMode>('ascii') // 和旧界面一样默认 ASCII
   const [extOpen, setExtOpen] = useState(false)
+  const [saveOpen, setSaveOpen] = useState(false)
   const serial = useStore(serialState)
   const settings = useStore(serialSettings)
   const connected = serial?.connected ?? false
@@ -148,11 +151,12 @@ export function SerialPage() {
                 open={extOpen}
                 onOpenChange={setExtOpen}
                 trigger="click"
-                  // 面板 480 宽、里面 16（设计稿）；右缘和卡片内容区的右边对齐（按钮离那里还有"清空"按钮那么远，所以往右挪 80）
+                  // 面板 480 宽、里面 16（设计稿）；右缘和卡片内容区的右边对齐：按钮在"日志保存""清空"两个按钮左边，所以往右挪 185。
+                  // 往下 7：设计稿里面板顶在 188，按钮底在 181。投影去掉（设计稿里的面板没有投影，组件库默认有）
                   placement="bottomRight"
                   arrow={false}
-                  align={{ offset: [80, 8] }}
-                  styles={{ root: { width: 480 }, container: { padding: 16 } }}
+                  align={{ offset: [185, 7] }}
+                  styles={{ root: { width: 480, filter: 'none' }, container: { padding: 16 } }}
                 content={<ExtCommands connected={connected} onSend={(text, hex) => void sendFrame(text, hex ? 'HEX' : 'ASCII', '无')} onClose={() => setExtOpen(false)} />}
               >
                 {/* 打开时是浅蓝底蓝字，和别处"当前选中的"一个样子 */}
@@ -162,6 +166,31 @@ export function SerialPage() {
                   style={extOpen ? { background: 'var(--color-primary-soft)', color: 'var(--color-primary)', borderColor: 'transparent' } : undefined}
                 >
                   扩展指令
+                </Button>
+              </Popover>
+              {/* 日志保存（2026-12-17 用户提的）：开关、档位、两个按钮收在这一个浮层里（页签那一行放不下，他在选择题里选的）。
+                  挂法和"扩展指令"一样：右缘和卡片内容区的右边对齐（按钮右边还有"清空"） */}
+              <Popover
+                open={saveOpen}
+                onOpenChange={(open) => {
+                  setSaveOpen(open)
+                  // 每次打开都重新拿一遍现状：自动保存在后台一直在走，攒了多少、存了几个文件都会变
+                  if (open) void loadSerialLogSave()
+                }}
+                trigger="click"
+                placement="bottomRight"
+                arrow={false}
+                align={{ offset: [81, 7] }}
+                styles={{ root: { width: 400, filter: 'none' }, container: { padding: 16 } }}
+                content={<SerialLogSavePanel onClose={() => setSaveOpen(false)} />}
+              >
+                <Button
+                  size="small"
+                  icon={<Save />}
+                  data-testid="serial-save-button"
+                  style={saveOpen ? { background: 'var(--color-primary-soft)', color: 'var(--color-primary)', borderColor: 'transparent' } : undefined}
+                >
+                  日志保存
                 </Button>
               </Popover>
               <Button size="small" type="text" icon={<Eraser />} onClick={() => clearSerialLog(tab)}>

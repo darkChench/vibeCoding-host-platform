@@ -15,5 +15,13 @@ export const IPC = {
   /** 渲染进程 → 主进程：弹"另存为"对话框，把一段文字存成文件（导出用）→ CallResult<SaveFileResult> */
   saveFile: 'hmi:save-file',
   /** 渲染进程 → 主进程：在资源管理器里显示某个文件（导出成功之后"打开所在位置"） */
-  showItem: 'hmi:show-item'
+  showItem: 'hmi:show-item',
+  /** 渲染进程 → 主进程：数据目录现在在哪、能不能改 → DataDirInfo */
+  dataDir: 'hmi:data-dir',
+  /** 渲染进程 → 主进程：弹系统的文件夹对话框并核对这个文件夹能不能用 → DataDirPick */
+  dataDirPick: 'hmi:data-dir-pick',
+  /** 渲染进程 → 主进程：把数据目录搬到选好的文件夹 → DataDirMoveResult */
+  dataDirMove: 'hmi:data-dir-move',
+  /** 主进程 → 渲染进程：复制进度 DataDirProgress */
+  dataDirProgress: 'hmi:data-dir-progress'
 } as const

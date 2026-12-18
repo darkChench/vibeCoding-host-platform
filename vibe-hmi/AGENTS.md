@@ -39,7 +39,7 @@ node design/antd-tokens.mjs && python design/check_tokens.py
 ```
 
 两套界面共用同一份 `config/`、`save/`、`history/`，串口同一时间只能被一个程序占用：不要同时开着两个。
-打包出来的 Electron 版默认用的不是这些目录（安装版在 `%APPDATA%\vibe-hmi\data`，便携版在解压出来的文件夹里），但串口同样只能给一个程序用。
+打包出来的 Electron 版默认用的不是这些目录（安装版默认在 `%APPDATA%\vibe-hmi\data`，2026-12-17 起能在系统设置页改到别处；便携版在解压出来的文件夹里），但串口同样只能给一个程序用。
 
 **`desktop/dist-electron/` 永远不提交、不外传**：安装包和便携 zip 里带着 `config/*.json`，其中的 `model_config.json` 含 API Key，
   `register_system.json` 含寄存器管理系统的密码。
@@ -52,13 +52,22 @@ node design/antd-tokens.mjs && python design/check_tokens.py
 - 弹框统一走 `src/dialogs.py`，轻提示统一走 `src/toast.py`（2026-11-26 用户确认的设计）。文案惯例：标题说"是什么事"，
   说明说"该怎么办"；失败类把报文、异常等细节放进 `detail`。简短的成功反馈用轻提示，不打断操作
 - **Python 后台**（给 Electron 界面用）：入口 `src/backend_main.py`，通信在 `src/service/rpc.py`，方法表在 `src/service/api.py`，
-  轮询在 `src/service/poller.py`，访问寄存器管理系统的在 `src/service/regmgr.py`。这几个文件和 `src/serial/serial_manager.py`
+  轮询在 `src/service/poller.py`，访问寄存器管理系统的在 `src/service/regmgr.py`，串口原始日志的记录和自动保存在
+  `src/service/serial_log.py`。这几个文件和 `src/serial/serial_manager.py`
   不依赖 Qt，新增代码也要保持这样；
   旧界面靠 `src/qt_bridge.py` 把串口事件转成 Qt 信号。界面迁移到哪一页，就在 `api.py` 补哪一组方法，并配测试
 - 后台的标准输出只属于协议（一行一条 JSON），业务代码里的 `print` 和异常堆栈必须走标准错误
 - Electron 界面的分层和约定见 [desktop/README.md](desktop/README.md) 的「三层结构」「要守住的约定」「做一个新页面」
 - `store`、`history_db` 在导入的时候就按数据目录算好了文件位置。脚本或测试要往配置或历史库里写东西时，
   必须先 `paths.set_root(临时目录)`、再导入它们，并核对文件路径确实落在临时目录里；不许碰用户真实的 `config/` 和 `save/`
+- 串口原始日志（`src/service/serial_log.py`，2026-12-17）只记串口线上真实收发的帧，界面上自己的提示行不进文件；记录器的目录和
+  设置文件由 `api.py` 传进去（测试里是临时目录），设置存 `config/serial_log.json`（运行时生成、不分设备、不含密钥）。
+- 数据目录放在哪由 Electron 主进程定（`desktop/src/main/dataDir.ts`，2026-12-17）：安装版的默认位置是用户数据目录下的 `data/`，
+  改过的位置记在用户数据目录下的 `data-dir.json`；开发模式默认就是 `vibe-hmi/`，验证"更改"时用 `VIBE_HMI_DATA_DIR`、
+  `VIBE_HMI_DATA_DIR_FILE`、`VIBE_HMI_DATA_DIR_PICK` 把它们指到临时目录——**这三个变量会把后台的 `--root` 换掉，脚本和测试
+  不许把它们指到用户真实的目录**。`dataDir.ts` 只依赖 Node（不 import 别的源码，只 `import type`），
+  `desktop/test/dataDir.test.mjs` 直接跑它，改它时保持这样；改到"便携版的标记""安装目录里面不能选"这几样（`index.ts` 的
+  `dataDirConfig`）之后要重新打包，并在打出来的程序里实测（安装模式和便携版各一遍）。
 - Electron 界面的外观遵守 [desktop/design/DESIGN.md](desktop/design/DESIGN.md)：控件用组件库的，颜色、圆角、字号走
   `theme.ts` 里的主题令牌，自己写的元素只用 Tailwind 的档位；一屏只有一个主操作；读数的地方不透明，文字不直接放在壁纸上
 

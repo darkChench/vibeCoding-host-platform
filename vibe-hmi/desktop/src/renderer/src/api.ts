@@ -433,6 +433,37 @@ export interface PollState {
   param_count: number
 }
 
+/** 串口日志的现状（串口页"日志保存"面板，2026-12-17）。设置存在后台的 config/serial_log.json，不分设备 */
+export interface SerialLogStatus {
+  /** 要不要自动保存（默认开） */
+  auto_save: boolean
+  /** 攒够多少兆写一个文件（默认 10，同旧界面写死的那个数） */
+  max_mb: number
+  max_bytes: number
+  /** 档位有哪几个 */
+  choices: number[]
+  /** 后台此刻攒着多少字节（还没写进文件的） */
+  buffered: number
+  /** 日志文件所在的目录（数据目录下的 history/） */
+  dir: string
+  /** 目录里有几个串口日志文件、一共多大、最近一个叫什么 */
+  files: number
+  bytes: number
+  last: string
+  /** 最近一次写文件失败的原因（没有就是空串） */
+  last_error: string
+}
+
+/** "立即保存"写出来的那个文件 */
+export interface SerialLogFile {
+  ok: boolean
+  auto: boolean
+  path: string
+  name: string
+  bytes: number
+  lines: number
+}
+
 export const api = {
   app: {
     info: () => call<AppInfo>('app.info')
@@ -445,6 +476,15 @@ export const api = {
     getState: () => call<SerialState>('serial.get_state'),
     /** 手动发送一帧，hex 形如 "01 03 00 00" */
     send: (hex: string) => call<{ ok: boolean }>('serial.send', { hex })
+  },
+  serialLog: {
+    /** 串口日志的设置和现状 */
+    get: () => call<SerialLogStatus>('serial_log.get'),
+    /** 改"要不要自动保存"和"多少存一次"（至少给一个），存进后台的配置。返回改完之后的现状 */
+    setSettings: (settings: { auto_save?: boolean; max_mb?: number }) =>
+      call<SerialLogStatus>('serial_log.set_settings', settings),
+    /** 立即保存：攒着的行写成一个文件（写完清空）。没有可存的会抛错 */
+    saveNow: () => call<SerialLogFile>('serial_log.save_now')
   },
   device: {
     list: async () => (await call<{ devices: DeviceSummary[] }>('device.list')).devices,

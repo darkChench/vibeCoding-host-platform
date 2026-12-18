@@ -9,6 +9,10 @@ import type {
   BackendEvent,
   BackendStatusInfo,
   CallResult,
+  DataDirInfo,
+  DataDirMoveResult,
+  DataDirPick,
+  DataDirProgress,
   FileFilter,
   SaveFileResult
 } from '../shared/protocol'
@@ -56,6 +60,22 @@ const hmi = {
   /** 在资源管理器里显示某个文件 */
   showItem(path: string): Promise<boolean> {
     return ipcRenderer.invoke(IPC.showItem, path)
+  },
+  /** 数据目录现在在哪、能不能改 */
+  dataDir(): Promise<DataDirInfo> {
+    return ipcRenderer.invoke(IPC.dataDir)
+  },
+  /** "更改"数据目录：弹系统的文件夹对话框，用户选完顺手核对。失败不抛异常，结果里带着原因 */
+  pickDataDir(): Promise<DataDirPick> {
+    return ipcRenderer.invoke(IPC.dataDirPick)
+  },
+  /** 把数据目录搬到选好的文件夹。复制期间进度从 onDataDirProgress 出来 */
+  moveDataDir(target: string): Promise<DataDirMoveResult> {
+    return ipcRenderer.invoke(IPC.dataDirMove, target)
+  },
+  /** 订阅复制进度 */
+  onDataDirProgress(handler: (progress: DataDirProgress) => void): Unsubscribe {
+    return listen(IPC.dataDirProgress, handler)
   }
 }
 

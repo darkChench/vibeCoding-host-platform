@@ -27,11 +27,13 @@ import type { PageId } from './pages/registry'
 import { startAssistant } from './state/assistant'
 import { startAppInfo } from './state/appInfo'
 import { backendStatus, restartBackend, startBackendStatus } from './state/backend'
+import { startDataDir } from './state/dataDir'
 import { devices, startDevices } from './state/devices'
 import { monitorNotice, pollState, pollStopped, startMonitor } from './state/monitor'
 import { models, startModels } from './state/models'
 import { overview, startOverview, type OverviewData } from './state/overview'
 import { startSerialLog } from './state/serialLog'
+import { startSerialLogSave } from './state/serialLogSave'
 import { startSerialPorts } from './state/serialPorts'
 import { serialState, startSerialState } from './state/serial'
 import { startTheme, theme as themeState } from './state/theme'
@@ -97,6 +99,8 @@ function Shell() {
     startSerialState()
     startSerialPorts()
     startSerialLog()
+    startSerialLogSave()
+    startDataDir()
     startAppInfo()
     startOverview()
     startDevices()

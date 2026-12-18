@@ -65,13 +65,16 @@ function history() {
 
 function settings() {
   const info = (label, value, o) => InfoRow(label, value, Object.assign({ labelW: 88 }, o));
+  // "数据目录"一行:路径缩写成"盘符/…/最后两级",最右边是"更改"(2026-12-17 用户定的入口)——主色的文字按钮,和界面上别的
+  // 文字按钮一样是粗的(第一版画的是常规字重,对照界面时统一成粗的)。便携版没有这个按钮,这一页画的都是安装版
+  const rootRow = (root) => Row([T(root, { mono: true, grow: 1 }), T('更改', { color: C.primary, bold: true, name: '更改' })], { name: '路径和更改', w: 'fill', gap: 12, crossAlign: 'center' });
   // 上面两张信息卡等高（2026-12-03 用户定的）：矮的"维护操作"在内容下面补一块留白，和"软件信息"一样高（两张都是各包住自己的内容，只是这张多垫了 80）
-  const software = Card({
+  const software = (root) => Card({
     title: '软件信息', tag: Tag('正常', 'success'), w: 'fill',
     children: [
       info('软件名称', 'multi-protocol-hmi'), info('应用版本', 'v0.1.0'), info('运行平台', 'Windows 10 (10.0.19045)'),
       info('运行时长', '03:05:09'), info('后台服务', 'Python 3.11.2 · 进程 12345'),
-      info('数据目录', 'D:/…/vibeCoding-host-platform/vibe-hmi', { mono: true }),
+      info('数据目录', rootRow(root)),
     ],
   });
   const maintenance = Card({
@@ -103,11 +106,16 @@ function settings() {
       ], { name: '手动清理', w: 'fill', gap: 8, crossAlign: 'center' }),
     ],
   });
-  const normal = Page({
-    name: '10_系统设置', active: 'settings', connected: true, tags: L.TAGS, title: '系统设置', subtitle: '软件信息、维护操作和数据管理',
-    note: '上面两张信息卡并排(一样高)，下面是数据管理，撑到底(保留天数和"保存策略"是这一页的主操作；两个清理按钮单独一行)。原来的底部状态栏并到了这里。',
-    body: [Row([software, maintenance], { name: '上排', w: 'fill', gap: 16 }), data],
+  // 这一页的两种样子:数据目录一行显示哪个位置由 root 决定(改好之后的那一帧要显示新位置);o.alert 是页头下面的提示条
+  const page = (root, o = {}) => Page({
+    name: o.name || '10_系统设置', active: 'settings', connected: true, tags: L.TAGS, title: '系统设置', subtitle: '软件信息、维护操作和数据管理',
+    note: o.note || '上面两张信息卡并排(一样高)，下面是数据管理，撑到底(保留天数和"保存策略"是这一页的主操作；两个清理按钮单独一行)。原来的底部状态栏并到了这里。"数据目录"一行最右边是"更改"(2026-12-17 加的,便携版没有)。',
+    body: [o.alert, Row([software(root), maintenance], { name: '上排', w: 'fill', gap: 16 }), data],
   });
+  // 这一页画的是安装版:默认的数据目录在 C 盘的 AppData 下(缩写成"盘符/…/最后两级",和界面里的缩写规则一样),新位置选 D 盘。
+  // 开发模式那个路径(38 个等宽字符、约 320 宽)加上"更改"放不进这一行,第一次推上去折成了两行、把卡撑高
+  const OLD = 'C:/…/vibe-hmi/data', NEW = 'D:\\vibe-hmi-data';
+  const normal = page(OLD);
   const rangeDialog = Dialog({
     title: '按时间段清理数据', icon: 'alert', tone: 'warning', w: 560,
     body: [
@@ -120,9 +128,76 @@ function settings() {
     ],
     buttons: [Button('取消', { kind: 'secondary' }), Button('开始清理', { kind: 'danger' })],
   });
+
+  // ---- 更改数据目录(2026-12-17 用户定的做法) ----
+  // 入口在"数据目录"这一行;选好文件夹后的确认框分两种:目标文件夹里没有上位机的数据 → 复制过去,原来的先留着;
+  // 已经有了 → 不复制、不覆盖,直接改用那里的数据。复制期间不能取消;做完后台重启。启动时上次的目录找不到 → 先用默认位置并提示。
+  const place = (label, path) => Field(label, T(path, { mono: true }), { labelW: 88 });
+  const block = (first, lines) => Col([T(first)].concat(lines.map((t) => T(t, { color: C.sub }))), { name: '说明', w: 'fill', padding: 12, gap: 4, fill: C.alt, radius: 'radius/sm' });
+  const caution = (color, soft, text) => Row([L.Icon('alert', 16, color), T(text, { color, w: 460 })], { name: '提示', w: 'fill', padding: [10, 12], gap: 8, crossAlign: 'center', fill: soft, radius: 'radius/sm' });
+  const copyDialog = Dialog({
+    title: '更改数据目录', icon: 'folder', w: 560,
+    body: [
+      place('新位置', NEW),
+      block('将复制过去：配置 6 个文件、历史库 215 MB、串口日志 0 个文件', ['原位置的数据先留着，确认新位置没问题后可以手动删除。', '复制期间后台会停一下：串口连接会断开、采样会停，完成后要重新连接。']),
+    ],
+    buttons: [Button('取消', { kind: 'secondary' }), Button('开始复制', { kind: 'primary' })],
+  });
+  const existsDialog = Dialog({
+    title: '更改数据目录', icon: 'alert', tone: 'warning', w: 560,
+    body: [
+      caution(C.warning, C.warningSoft, '这个文件夹里已经有上位机的数据，将直接改用那里的数据。现在这边的数据不会复制过去，也不会覆盖那里的。'),
+      place('新位置', NEW),
+      block('将改用那里的数据：配置 6 个文件、历史库 180 MB、串口日志 3 个文件', ['现在这边的数据还留在原位置，想换回来再选一次原位置就行。', '切换时后台会停一下：串口连接会断开、采样会停，完成后要重新连接。']),
+    ],
+    buttons: [Button('取消', { kind: 'secondary' }), Button('改用那里的数据', { kind: 'primary' })],
+  });
+  // 复制中:进度按已复制的字节算;没有按钮(对话框关不掉),左下角一句小字。进度条是 512 宽的底上盖一块 62% 的实心条
+  const copyingDialog = Dialog({
+    title: '更改数据目录', icon: 'folder', w: 560,
+    body: [
+      Row([T('正在把数据复制到新位置'), T('62%', { color: C.primary, bold: true })], { name: '进度', w: 'fill', align: 'spaceBetween', crossAlign: 'center' }),
+      Row([{ type: 'rect', name: '已复制', w: 317, h: 6, radius: 3, fill: C.primary }], { name: '进度条', w: 'fill', h: 6, padding: 0, radius: 3, fill: C.alt, clip: true }),
+      T('正在复制历史库 save/history.db（128 / 215 MB）', { style: 'caption', color: C.sub }),
+    ],
+    footNote: '复制期间不能取消，请不要关闭程序。', buttons: [],
+  });
+  const doneDialog = Dialog({
+    title: '数据目录已更改', icon: 'circleCheck', tone: 'success', w: 560,
+    body: [
+      place('数据目录', NEW),
+      block('原位置的数据还留着，确认新位置没问题后可以手动删除。', ['后台已经重新启动，串口连接断开了，要继续采集请重新连接。']),
+    ],
+    buttons: [Button('打开原位置', { kind: 'secondary', icon: 'folder' }), Button('完成', { kind: 'primary' })],
+  });
+  // 选的文件夹不能用(画的是最容易被选到的:程序自己的安装目录里面)。别的理由同一副样子只换一句话
+  const rejectedDialog = Dialog({
+    title: '这个文件夹不能用', icon: 'alert', tone: 'danger', w: 560,
+    body: [
+      place('选的文件夹', 'D:\\vibe-hmi\\data'),
+      caution(C.danger, C.dangerSoft, '它在程序自己的安装目录里，升级或卸载程序时会被清掉。换一个安装目录以外的文件夹。'),
+    ],
+    buttons: [Button('取消', { kind: 'secondary' }), Button('重新选一个', { kind: 'primary' })],
+  });
+  // 启动时上一次记下的数据目录找不到(移动硬盘没接上、文件夹被删了):页头下面一条提示,数据目录一行显示现在实际在用的默认位置
+  const missingAlert = Row([
+    L.Icon('alert', 16, C.warning),
+    Col([
+      T('上次用的数据目录找不到：D:\\vibe-hmi-data', { bold: true }),
+      T('现在先用默认位置，这段时间记的数据也在默认位置。把盘接回来（或把文件夹恢复）后重新启动程序，就改回上次的目录。', { style: 'caption', color: C.sub }),
+    ], { name: '文字', grow: 1, gap: 2 }),
+  ], { name: '提示条', w: 'fill', padding: [10, 12], gap: 8, crossAlign: 'center', fill: C.warningSoft, radius: 'radius/sm' });
+
+  const over = (base, dialog, name, note) => Object.assign({}, base, { name, note, children: [base.children[0]].concat(dialog) });
   return spec('P10_settings', '10 系统设置', [
     normal,
-    Object.assign({}, normal, { name: '10_系统设置.按时间段清理', note: '按时间段清理(新加的功能)：不选设备、只选时间段，框里实时算出将删多少条，确认两次才删。', children: [normal.children[0]].concat(rangeDialog) }),
+    over(normal, rangeDialog, '10_系统设置.按时间段清理', '按时间段清理(新加的功能)：不选设备、只选时间段，框里实时算出将删多少条，确认两次才删。'),
+    over(normal, copyDialog, '10_系统设置.更改数据目录', '更改数据目录(2026-12-17 用户定的)：点"更改"后在系统的文件夹对话框里选好一个文件夹(里面没有上位机的数据)之后的确认框。写明新位置、将复制过去的三样各有多少、原来的先留着、复制期间后台会停。按钮：取消 / 开始复制。'),
+    over(normal, existsDialog, '10_系统设置.更改数据目录.已有数据', '选的文件夹里已经有上位机的数据(有 config 或 save)：不复制、不覆盖，直接改用那里的数据，确认框里写明。想换回原位置就再选一次原位置(也是"已有数据"这一种)。按钮：取消 / 改用那里的数据。'),
+    over(normal, copyingDialog, '10_系统设置.更改数据目录.复制中', '复制中的样子：进度按已复制的字节算，下面写着正在复制哪个文件。这一段不能取消(复制到一半的文件夹下次会被认成"上次没复制完"，清掉后重来)，对话框也关不掉，所以没有按钮，只在左下角留一句小字。'),
+    over(page(NEW), doneDialog, '10_系统设置.更改数据目录.完成', '复制完、核对过(文件数和大小都对得上)、后台重新启动之后：背后那一页的"数据目录"已经换成新位置。"打开原位置"在资源管理器里打开原来的文件夹(数据还在那里，确认没问题后可以手动删)。按钮：打开原位置 / 完成。'),
+    over(normal, rejectedDialog, '10_系统设置.更改数据目录.不能用', '选的文件夹不能用(画的是最容易被选到的：在程序自己的安装目录里面——升级、卸载时会被清掉)。别的理由同一副样子只换一句话：没有权限写入、空间不够(写明还差多少)。选的就是现在的位置时不弹框，只提示一句。按钮：取消 / 重新选一个(再开一次系统的文件夹对话框)。'),
+    page(OLD, { name: '10_系统设置.数据目录找不到', alert: missingAlert, note: '启动时上一次记下的数据目录找不到(移动硬盘没接上、文件夹被删了)：先用默认位置，页头下面出一条提示，写明现在用的是哪里、这段时间的数据记在哪里；每次启动都先找上次的目录，找得到就改回去。' }),
   ]);
 }
 

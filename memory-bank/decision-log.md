@@ -4471,3 +4471,431 @@ HTML 合并报告存 `merge/` 目录。
 **没做的**：没有生成合并报告（原因见上）；安装包没有重打（用户没让）；端到端回归没有重跑。
 
 **状态**：已提交（代码、设计稿、文档和上面五条记录在 770ab29；本条和状态回填在随后的提交里）。
+
+### 2026-12-17：趋势图工具行的两个下拉框加名字、"回到最新"挪到卡头（用户提的，设计稿先行）
+
+**背景**：用户说"通讯间隔下拉框前没有文字（通讯间隔），其他用户不知道这个下拉框的含义"。动手前量了工具行
+（1280 宽，`vibe-hmi/.debug/electron/diag-toolbar-space.mjs`）：平时富余 150 像素，缩放后（工具行多一个"回到最新"）50，
+缩放后再暂停只剩 26；加一个名字要 62，放不下，所以用选择题问了他。
+
+**决策**：
+
+- 【用户决定】两个下拉（时间范围、通讯间隔）前面都加名字，"回到最新"从工具行挪到卡头（选择题里"推荐"的那一项）。
+- 【Agent 判断】名字用"自动量程"那种写法：12 的灰色次要色小字，和下拉框之间 6；下拉框的 `aria-label` 留着（测试脚本按它找）。
+- 【Agent 判断】时间范围下拉 110 → 96（最长的"10 分钟"文字 46.7 宽，放得下）；通讯间隔下拉保持 110——设计稿第一版按文字收窄到 104，
+  界面上量出最长的"每 15 分钟"（文字 63.8 宽）正好顶到右边的箭头，改了回来，设计稿跟着改（第二遍推）。
+- 【Agent 判断】"回到最新"做成 22 高的主色文字按钮（12 的粗体字 + 14 的图标，里面左右各 4，一共 76 宽），和卡头一样高：
+  缩放前后卡头不变高、图区不跳。工具行的小号按钮是 32 高，放不进 22 高的卡头，所以单独定了 `.trend-latest`
+  （组件库不带边的按钮还留着 1 像素的透明边，去掉宽度才是 76）。
+- 【Agent 判断】照老规矩设计稿先行：改 `pages-a.js` → 预演 0 错误 → 推 Figma → 在 Figma 里量位置 → 导出 17 帧看 → 界面照设计稿改。
+  工业主题原型的两个下拉本来就带名字、"回到最新"本来就在面板头，不用改。
+
+**放弃的方案**：
+
+- 只给通讯间隔加名字、时间范围不加：时间范围同样是光一个"1 分钟"，别的用户一样看不懂（选择题里没选的那一项）。
+- "回到最新"留在工具行、改成只有图标：工具行缩放后只剩 50 像素，放不下两个名字；只带图标的按钮别人一样不知道是什么（没选的那一项）。
+- 通讯间隔下拉收窄到 104：界面上"每 15 分钟"顶到箭头（量过），不改。
+
+**修改**：
+
+- 设计稿（`vibe-hmi/desktop/design/figma/figma-bridge/tools/pages-a.js`，CRLF；`design/pages/monitor.json` 重新生成）：
+  `trendToolbar` 两个下拉各包进一个带名字的 `Row`（时间范围组 96 宽、通讯间隔组 110 宽），去掉工具行里的"回到最新"；
+  `trendArea` 的卡头在不跟最新时多一个 22 高的主色"回到最新"；`04_实时监控.缩放`、`.通讯间隔` 两帧的说明；
+  `INTERVAL_X = 909`（下拉框挪过去之后的左缘）。Figma："04 实时监控"17 帧（浅、深）重推了两遍，三页共 132 帧不变。
+- 界面：`vibe-hmi/desktop/src/renderer/src/components/trend/TrendArea.tsx`（两个 Select 各包进 `span.flex.items-center.gap-1.5`，
+  前面加 `text-xs text-fg-secondary` 的名字；宽度 96 / 110；删掉工具行里的 `trend-latest` 按钮和 `SkipForward` 的引用）；
+  `desktop/src/renderer/src/pages/MonitorPage.tsx`（趋势卡 `extra` 不跟最新时：窗口说明 + 小号文字按钮 `Button.trend-latest`，
+  `data-testid` 还是 `trend-latest` / `trend-window`）；`vibe-hmi/desktop/src/renderer/src/styles.css`
+  （`body .ant-btn.trend-latest`：22 高、`padding-inline: 4px`、`border-width: 0`、12 的粗体字、主色；卡头那条规则的注释）。
+- 文档：`vibe-hmi/desktop/design/DESIGN.md`（沿革、第 6 节尺寸、第 7 节趋势图区域和测试钩子、第 11 节加一条、第 12 节"十七帧"）、
+  `vibe-hmi/desktop/design/figma/README.md`（沿革、"要守住的约定"里工具行和卡头、"构建器的坑"加一条）、`vibe-hmi/desktop/README.md`
+  （沿革、界面怎么用、还没做的）。
+- 本机脚本（不入库）：`vibe-hmi/.debug/figma/patch_labels_1217.py`、`patch_labels_1217b.py`、`patch_docs_labels.py`、
+  `vibe-hmi/desktop/design/figma/out/check-labels.js`；`vibe-hmi/.debug/electron/diag-toolbar-space.mjs`
+  （加了：切到最长的档位量放不放得下、卡头缩放前后的高度）、`diag-latest-btn.mjs`。
+
+**验证**：
+
+- Figma 里量的（`out/check-labels.js`）：时间范围标签 @697、下拉 @751（96 宽）；通讯间隔标签 @855、下拉 @909（110 宽）；
+  暂停 @1091、清除 @1167；缩放那帧窗口说明 @940、"回到最新" @1159（76×22），卡头没变高。通讯间隔下拉的浮层左缘 909，一次就对。
+- 界面上量的（`diag-toolbar-space.mjs`、`diag-latest-btn.mjs`）：工具行各项的 x 和上面一样；采样中撑开格 56（富余 48）、
+  暂停后 / 未采样 32（富余 24），缩放前后不再变；两个下拉框切到最长的档位都不溢出（"每 15 分钟"文字右缘离箭头 6.2）；
+  "回到最新" 76×22 @1159、窗口说明 @940，卡头缩放前后都是 36（上内边距 14 + 22）。
+- `cmp-all.sh` 实时监控 17 帧（浅、深）：大色块只剩顶栏按钮 35 → 36 那处旧差异；差异图里工具行和卡头只剩字的边缘
+  （Figma 和 Chromium 的字渲染不同），没有错位的字。逐像素浅色 92.2～98.0%、深色 91.9～98.0%（12-14 全量对照时同几帧是
+  93.0～98.2%，那之后这些帧又加过"独立""通讯间隔"和状态监测，时刻文字每回也不同）。深色"未连接"第一遍 96.6%：侧栏"设备总览"
+  那一行还带着切页后的淡底色（截早了），重截是 98.0%，和这次改动无关。
+- 最终构建上重跑：`e2e-trend.mjs` 76/76、`e2e-tables.mjs` 50/50、`e2e-pages.mjs all` 84/84。
+- `make lint`、`make test` 通过（追加本条之后再跑一遍）。
+
+**没做的**：还没打进安装包（连同 12-16 晚上修的三处小毛病），要不要重新打包等用户发话；窗口窄于 1280 时工具行本来就放不下
+（`minWidth` 1024），这次没处理；代码没提交。
+
+**状态**：未提交。
+
+### 2026-12-17：串口页加"日志保存"（自动把串口原始数据存到本地）——第一步设计稿，用户审过了
+
+**背景**：用户说"串口连接页面需要像之前 pyside6 版本一样，能自动记录串口原始数据，并导到本地，可以设置是否自动保存，
+多少数据自动保存一次参照之前 pyside6 版本"。旧界面（`vibe-hmi/src/pages/serial_page.py`）的做法：终端里的原始报文攒到约 10 MB，
+整个写到 `history\serial_log_年-月-日_时分秒.txt`（一行是"时间  TX/RX  HEX 报文"）之后清空终端；工具行有"立即保存""打开本地保存"；
+要不要自动保存、多大一档都是写死的。新界面的终端只在界面内存里留 5000 行，没有任何落盘（`desktop/README.md` 的"还没做的"里
+一直记着）；系统设置页的"清理日志"已经认得这种文件名。
+
+**决策**：
+
+- 【用户决定】先出 Figma 设计稿，审过再写代码（选择题里选的）。
+- 【用户决定】开关、档位、两个按钮收进一个弹层：页签那一行 1280 宽下只剩 324 像素（量的），四个控件全摆出来要 430 左右。
+- 【用户决定】"自动保存"关着时后台照样记、最多留一档，点"立即保存"能存下来。
+- 【用户决定】自动保存写完一个文件，终端不清空，只加一行"已自动保存：文件名（大小）"（旧界面是清空终端）。
+- 【用户决定】审设计稿时定的：按这版做；按钮叫"日志保存"（选择题里写的是"保存"，四个字更明白）；点"立即保存"之后存过的行从
+  缓冲里清掉，每一行只进一个文件（旧界面不清，下一个文件里会重复）；文件里只记串口线上真实收发的帧，界面自己的提示行不记
+  （旧界面连"串口未连接，无法发送"这类行也写进文件）。
+- 【Agent 判断】档位 1 / 5 / 10 / 20 / 50 MB，默认 10 MB（旧界面写死的数）；开关默认开；设置存在后台的配置里，不分设备。
+- 【Agent 判断】"立即保存"不做主色按钮（这一页的主操作是"发送"）；面板 400 宽、挂在按钮下面、右缘对齐卡片内容区
+  （按钮右边还有"清空"，和"扩展指令"的面板一个挂法）；自动保存关着时档位那一行变淡、下面多一句说明。
+
+**放弃的方案**：
+
+- 页签下面加一行"保存栏"（四个控件全露出来，终端矮 44 像素）：我推荐的是这个，他选了弹层。
+- 挤进现在这一行、把"扩展指令"挪到发送栏：1280 宽下只剩 6 像素富余，再窄就溢出，也没选。
+- "自动保存"关着就完全不记、"立即保存"只存屏幕上的 5000 行：没选。
+- 写完一个文件清空终端（旧界面的做法）：没选。
+
+**修改**：
+
+- `vibe-hmi/desktop/design/figma/figma-bridge/tools/pages-a.js`（CRLF）、`design/pages/serial.json`（重新生成）：
+  `serialToolbar` 多一个"日志保存"按钮（放在"扩展指令"后面、"清空"前面）；`savePanel`（面板）、`mbDrop`（档位的下拉列表）；`terminal` 可以换一组行，
+  `termLine` 的 INFO 用次要色；三个新帧 `03_串口连接.日志保存`、`.日志保存.自动保存关`、`.日志保存.档位`。
+  旧风格 58 → 61 个画板（122 帧），三页共 138 帧。档位下拉列表的位置（875, 319）是推上去之后在 Figma 里量的
+  （`out/check-save.js`）。
+- Figma："03 串口连接"7 帧（浅、深）已推；桥接已停。
+- 本机脚本（不入库）：`vibe-hmi/.debug/figma/patch_save_1217.py`、`vibe-hmi/desktop/design/figma/out/check-save.js`、
+  `vibe-hmi/.debug/electron/diag-serial-toolbar.mjs`（量页签行的富余）。
+
+**验证**：`gen-pages.js` 全部通过；`mock-run.js design/pages/serial.json` 7 个画板 0 个布局问题（0 错误 0 提醒）；推送日志没有失败
+步骤，`tidy` 没有外来画板；每一帧导出图亲眼看过（浅、深）。
+
+**没做的**：后台、界面、文档都还没动（下一步）；页签行右边那组比原来宽了 104 像素，窗口窄于 1280 时这一行会挤（原来就有这个限制）。
+
+**状态**：未提交。
+### 2026-12-17：串口页"日志保存"（自动把串口原始数据存到本地）——第二步后台和界面做完
+
+**背景**：接着同日的第一条（设计稿）。用户审过设计稿之后选了"按这版做"。这一条记实现：后台的记录器、界面的面板、
+验证，以及对照设计稿时顺手改的几处。
+
+**决策**：
+
+- 【用户决定】审设计稿时定的（第一条里已记）：按这版做；按钮叫"日志保存"；"立即保存"存过的行从缓冲里清掉；
+  只记串口线上真实收发的帧。
+- 【Agent 判断】记录器放在后台（`vibe-hmi/src/service/serial_log.py` 的 `SerialLog`，一把可重入锁），界面只做面板和终端里
+  那一行提示。理由：界面的终端只在内存里留 5000 行，刷新界面、换页就没了；记录放在后台才不丢。
+- 【Agent 判断】后台多三个方法 `serial_log.get` / `serial_log.set_settings` / `serial_log.save_now`、一个事件
+  `serial_log.saved`（只有自动保存和收尾写文件会发；"立即保存"的结果走方法的返回值）。
+- 【Agent 判断】记哪些：协议层的 TX / RX（`on_log`；轮询走 `serial_manager.transact()`，应答不触发 `data_received`，
+  不会重复记）；发送栏和扩展指令发出去的（`serial_send` 成功后记 TX）；设备主动推上来的字节（`on_data_received` →
+  `push_rx`），成帧规则同界面终端（`desktop/src/main/serialFramer.ts`）：静默 50 毫秒、最多 1 秒、一段 4096 字节。
+  界面上自己的提示行不经过后台，自然不进文件；协议层的诊断信息（TIMEOUT / CRC / WARN）不记。
+- 【Agent 判断】按行估字节数（时间的长 + 方向的长 + 标签的长 + 内容的长 + 8，同旧界面），到一档就写一个文件；写文件在锁里
+  （一次最多一档，一百来毫秒），保证文件里的行和串口上的先后一致。换行按系统的来（Windows 上是 CRLF），和旧界面写出来
+  的文件一个样子。
+- 【Agent 判断】"自动保存"关着时只留最近一档（超了丢最早的）；开着但写不进去（盘满、目录没了）只报一次、5 秒后重试、
+  最多攒四档（超了丢最早的），内存不会一直涨。
+- 【Agent 判断】后台正常退出时（`backend_main.main` 传 `flush_serial_log=True`）自动保存开着就把攒着的行写成一个文件
+  （同一秒里已经有文件就往后推一秒）。测试里调用方法表不传这个开关——`tests/test_service_api.py` 的 fixture 不改
+  `paths.app_root`（指向真实的仓库根），一律写会往真实的 `history/` 里写测试数据。程序被强杀时没攒够一档的那一段会丢。
+- 【Agent 判断】设置文件 `config/serial_log.json`（运行时生成、不分设备、不含密钥）；文件名沿用
+  `history\serial_log_年-月-日_时分秒.txt`，系统设置页的"清理日志"不用改。
+- 【Agent 判断】参数校验放在方法里（`auto_save` 必须是布尔、`max_mb` 必须在档位里、至少给一个）；"立即保存"没有可存的
+  抛 `RpcError("还没有可保存的串口数据")`，界面显示成警告。成功的"立即保存"用轻提示，带"打开所在位置"的链接；
+  "打开本地保存"在资源管理器里选中最近的一个文件（一个都没有就打开 history 目录）。
+- 【Agent 判断】对照设计稿时顺手改的几处：
+  - "扩展指令"面板的横向偏移 80 → 185（新按钮占了 92 + 12）；两个浮层都往下 7、往右 1（设计稿里面板在 836,188）；
+  - 两个浮层的投影去掉（设计稿里没有投影；"扩展指令"的面板从 12-14 起一直带着组件库默认的投影）；
+  - 深色主题下浮层的底改成卡片色（组件库默认比卡片亮一档，设计稿是卡片色）。要写 `body .ant-popover .ant-popover-container`，
+    组件库给它底色的规则是两层类名，短了盖不住；
+  - 面板里"自动保存"一行和两行小字的行高按设计稿（14 / 22、12 / 18）：Tailwind 默认 14 / 20、12 / 16，整块矮了 5 像素；
+  - 自动保存关着时档位的下拉框：整行 45% 的淡之外，组件库"不可用"的灰底和更淡的字叠得太淡，`styles.css` 里改回白底、
+    原来的字色（组件库第 6 版的底色画在 `.ant-select` 根元素上，没有第 5 版的 `.ant-select-selector` 那一层）；
+  - `formatBytes` 四舍五入以后满 1024 的进上一档：差几十字节不到 1 兆的文件原来写成"1024 KB"（新增
+    `desktop/test/format.test.mjs` 3 条）。
+
+**放弃的方案**：
+
+- 记录器放界面（主进程或渲染层）：刷新界面、换页会丢，终端只留 5000 行；放弃。
+- 界面收到 `log.line` 之后再转给后台存：多一次往返，界面卡的时候行会晚到；放弃。
+- 后台收尾一律写文件：测试会往真实的 `history/` 里写；改成显式开关。
+- 文件大小按 1000 进位（和档位上的"1 MB"一致）：后台一档是 1024 × 1024 字节（同旧界面），改了会和旧界面的文件对不上；
+  只把显示改了。
+- 浮层留着投影：用户审过的设计稿里没有投影；去掉。
+
+**修改**：
+
+- 新增 `vibe-hmi/src/service/serial_log.py`：`SerialLog`（设置读写、记行、成帧、按档写文件、立即保存、收尾）和
+  `now_text` / `line_size` / `spaced_hex` / `clean_settings` / `load_settings`。
+- `vibe-hmi/src/service/api.py`：`build_methods(server, purge_on_start=None, flush_serial_log=False)`；`recorder`；
+  `on_log` 把 TX / RX 交给记录器；`on_data_received` 里 `push_rx`；`serial_send` 成功后记 TX；新方法 `serial_log_get`、
+  `serial_log_set_settings`、`serial_log_save_now`；`shutdown` 里 `recorder.close(flush=flush_serial_log)`；方法表三项。
+- `vibe-hmi/src/backend_main.py`：传 `flush_serial_log=True`。
+- 新增 `vibe-hmi/tests/test_service_serial_log.py`（29 条）。
+- 界面（`vibe-hmi/desktop/src`）：`shared/protocol.ts`（事件 `serial_log.saved`）、`renderer/src/api.ts`（`SerialLogStatus`、
+  `SerialLogFile`、`api.serialLog`）、`App.tsx`（启动时 `startSerialLogSave()`）、新增 `renderer/src/state/serialLogSave.ts`、
+  新增 `renderer/src/components/SerialLogSavePanel.tsx`、`pages/SerialPage.tsx`（"日志保存"按钮和浮层；"扩展指令"浮层的
+  偏移和投影）、`styles.css`（`.serial-save-size` 三条；浮层的底色）、`lib/format.ts`（`formatBytes` 进档）。
+- 新增 `vibe-hmi/desktop/test/format.test.mjs`（3 条）。
+- 文档：`vibe-hmi/desktop/design/DESIGN.md`（沿革、第 8 节"日志保存"、第 9 节一行、第 11 节、第 12 节的帧数）、
+  `vibe-hmi/desktop/design/figma/README.md`（沿革、帧数、"要守住的约定"、"构建器的几处坑"）、`vibe-hmi/desktop/README.md`
+  （沿革、目录、约定、已知的代价、还没做的、验证工具）、`vibe-hmi/README.md`、`vibe-hmi/AGENTS.md`。
+- 本机脚本（不入库）：`vibe-hmi/.debug/electron/e2e-serial-log.mjs`（新）、`shots-compare.mjs`（接了三个新帧；改成等状态
+  到位再截图）、`diag-serial-save.mjs`、`diag-popover-dark.mjs`、`diag-serial-toolbar.mjs`、
+  `vibe-hmi/.debug/patch_api_serial_log.py`、`patch_ui_serial_log.py`、`docpatch_serial_log.py`。
+
+**验证**：
+
+- 后台：`pytest tests/test_service_serial_log.py -q` 29 条通过；全量 `pytest -q` 440 条通过；真实的 `vibe-hmi/history/`、`config/`
+  没被测试动过。
+- 界面：`npm run build` 通过；`npm test` 44 条（原来 41 条）。
+- 端到端 `e2e-serial-log.mjs`（带模拟串口的后台 + 临时数据目录）30 项全过：面板的默认值；发非法的 HEX 时界面的提示行
+  不进文件；"立即保存"写出来的文件一行一发一收、文件名、CRLF、提示和面板上的数字；没有新数据时只提示、不多出文件；
+  每一行只进一个文件；自动保存关着时档位不能改、后台照样记；改档位后刷新界面还在；攒够 1 MB 自动写出一个文件
+  （1048228 字节）、终端里多一行"已自动保存"且不清空；关着时发得再多也最多留一档；正常退出时把攒着的行写出来。
+- 回归：`e2e-v2.mjs` 26、`e2e-pages.mjs all` 84、`e2e-trend.mjs` 76、`e2e-tables.mjs` 50、`e2e-settings.mjs` 62 全过。
+- 对照：浅、深各 7 帧自动对照，逐像素 88.7～97.5% / 88.6～97.5%，面板、下拉、两个按钮的位置和设计稿一致（剩下的是顶栏按钮
+  35 → 36 那处旧差异和终端里的内容）。
+- `make lint`、`make test`：都通过（文档改完之后跑的）。
+
+**没做的**：没打进安装包（连同 12-16 晚上对照时修的三处、12-17 上午的两处，要不要重新打包等用户发话）；"打开本地保存"会弹出
+资源管理器，脚本点不了，没有在界面上点过；页签那一行窄于 1280 时会挤（原来就有这个限制）。
+
+**状态**：未提交。
+### 2026-12-17 下午交付：安装包重打（含串口页"日志保存"、下拉框加名字和 12-16 晚的三处小修）
+
+**背景**：串口页"日志保存"做完并汇报之后，用户说"先打包"。走交付流程：回归 → 打包 → 在打出来的程序里实测 → 补文档。
+代码不提交（他没说提交）。
+
+**决策**：
+
+- 【用户决定】"先打包"——安装包重打。代码不提交（他没提提交，照 12-16 下午"重新打包，我重装后看"的先例）。
+- 【Agent 判断】版本号不动，仍是 0.1.0（重新打包不顺手改版本；改它要连设计稿一起改）。
+- 【Agent 判断】回归跑十二套：`run-delivery-1216.sh` 的十一套加 `e2e-serial-log.mjs`，写成了 `run-delivery-1217.sh`
+  （一套失败不停、最后看整轮退出码）。
+- 【Agent 判断】包里新写 `diag-pack-serial-log.mjs`（14 项）：打包版读的是本机真实串口、不能去碰，记帧和攒够一档自动写
+  在包里验不了；验的是设置和面板（三个方法、设置文件、开关、档位、数已有的文件、没数据时的提示、界面的提示行不进记录）。
+  记帧那一段靠"包里的界面文件和验证过的构建是同一个"加核对后台程序里的模块保证，行为在开发模式的 `e2e-serial-log.mjs` 里验过。
+- 【Agent 判断】`check-pack-backend.py` 补了一处：关键字参数的名字在字节码的常量表里是一个字符串元组，脚本原来不认——
+  核对入口脚本 `backend_main` 里有没有 `flush_serial_log` 时报了"没有"，查清是脚本的漏，不是包的问题（和源码编译出来的对比过）。
+
+**放弃的方案**：
+
+- 为了在包里验"记帧"去连真实串口——不碰用户接着的设备和串口。
+- `e2e-installer.mjs` / `e2e-upgrade.mjs`——用户装着安装版、程序开着，照旧不跑。
+- 顺手把版本号改成 0.1.1——改它要连设计稿一起改，他两次都没接。
+
+**修改**：
+
+- `vibe-hmi/desktop/design/DESIGN.md`：沿革加一段；第 11 节的安装包段落改成 12-17 12:33 这一版；两处"还没打进安装包"改掉。
+- `vibe-hmi/desktop/README.md`：开头的现状改成 12-17 12:33 重新打了（含哪些、验证了什么、用户装的是哪一版）；带临时用户数据
+  目录的脚本名单里包内脚本改成八个；本机验证工具加 `diag-pack-serial-log.mjs`；交付脚本的说明补上十二套的那一版；
+  "还没做的"里两处"还没打进安装包"改掉。
+- 本机脚本（不入库）：新写 `vibe-hmi/.debug/electron/run-delivery-1217.sh`、`.debug/electron/diag-pack-serial-log.mjs`；
+  `check-pack-backend.py` 补字符串元组；`.debug/docpatch_pack_1217.py`、`docpatch_pack_1217b.py`。
+
+**验证**：
+
+- 回归十二套一遍全过（12:21～12:30，构建 `index-BIrWND6p.js`）：`e2e-nan` 28/28、`e2e-gw` 30/30、`e2e-pages all` 84/84、
+  `e2e-settings` 62/62、`e2e-models` 40/40、`e2e-assistant` 30/30、`e2e-params-link` 51/51、`e2e-regmgr` 47/47、
+  `e2e-tables` 50/50、`e2e-status` 64/64、`e2e-trend` 76/76、`e2e-serial-log` 30/30。
+- 12:30～12:33 `npm run pack` 退出码 0、`e2e-pack.mjs` 35/35；安装包 131,406,786 字节、便携 zip 168,750,462 字节；
+  包里的界面文件 `index-BIrWND6p.js` / `index-vMWjgNwC.css`，和回归用的构建是同一个。
+- 在打出来的程序里实测（都带临时的用户数据目录）：`diag-pack-serial-log.mjs` 14 项、`diag-pack-tables.mjs` 19 项、
+  `diag-pack-regmgr.mjs` 19 项、`diag-pack-move.mjs` 17 项、`diag-pack-status.mjs` 14 项、`diag-pack-param-link.mjs` 12 项、
+  `diag-pack-topbar.mjs`、`diag-pack-dialog.mjs` 全过。
+- `check-pack-backend.py`：`src.service.serial_log` 里有 `SerialLog`、`_write_locked`、`push_rx`、`flush_pending`、`save_now`；
+  `src.service.api` 里有 `serial_log_get`、`serial_log_set_settings`、`serial_log_save_now`、`flush_serial_log`；
+  入口脚本 `backend_main` 里有 `flush_serial_log`。
+- `check-user-data.sh`：用户真实的数据目录 6 个文件，名字、大小、修改时间都和基准一样。
+- 只读核对：用户装着的还是 12-15 17:40 那一版（`D:\vibe-hmi\resources\app.asar` 里的 `index-uL2yhRkf.js`），程序开着
+  （12-16 09:31 启动）。
+- `make lint`、`make test`：都通过（文档改完之后跑的）。
+
+**没做的**：安装程序本身没有用脚本验证（用户装着安装版、程序开着）；"打开本地保存"没有人工点过；包里没有验"记帧、攒够一档
+自动写"（要连串口）。
+
+**状态**：未提交。
+### 2026-12-17 核实"日志保存的默认路径为什么在 C 盘、不在安装目录"；给了四个选项，用户还没选
+
+**背景**：用户装上 12:33 的安装包之后问"日志保存默认路径为什么是C盘，不应该在安装目录吗"。只读核对代码、安装程序的脚本
+和他数据目录里的文件名，回答之后用选择题问了怎么处理，他没有作答。
+
+**决策**：
+
+- 【Agent 判断】这次只读核实、不改代码。串口日志跟着数据目录走（`history\`），安装版的数据目录是 `%APPDATA%\vibe-hmi\data`：
+  这是 2026-11-30 打包那一条里 Agent 定的（`desktop/src/main/index.ts` 的 `packagedRoot()`），不是这次加的，也不是用户定的。
+- 【Agent 判断】"数据不能放安装目录"核实过了（11-30 是判断，没对着安装程序的脚本看过）：electron-builder 的 NSIS 模板里，
+  安装那一步先调旧版的卸载程序（`installSection.nsh` 的 `uninstallOldVersion`），卸载程序在升级时把整个 `$INSTDIR` 移到
+  临时目录再 `RMDir /r`（`uninstaller.nsh`）。放进安装目录的任何东西（包括用户自己放的文件夹）每次升级、卸载都会没。
+  便携版没有安装程序，数据才放在程序旁边。
+- 【Agent 判断】给用户的四个选项（他还没选，选之前不改）：① "日志保存"面板里加"保存位置"，可以指到别的盘（推荐；
+  先出设计稿；不能指到安装目录里面）；② 整个数据目录可以搬到别的盘（配置、历史库、日志一起迁）；③ 改用便携版（不改程序，
+  把 C 盘的数据拷过去一次）；④ 保持现状。
+
+**放弃的方案**：
+
+- 现在就动手做 ① 或 ②：他还没选，两个都要先出设计稿、他审过再写。
+- 把安装版默认的数据目录改成安装目录：升级会清掉（见上）；11-30 那一条里已经放弃过一次。
+
+**修改**：没有改代码和文档。
+
+**验证**（都是只读的）：
+
+- 他装的是 12-17 12:33 的包（`D:\vibe-hmi\resources\app.asar` 是 12:32 的）。
+- 数据目录 `C:\Users\chench\AppData\Roaming\vibe-hmi\data`：`config\` 里六个 json（多了 `serial_log.json`，说明他动过
+  "日志保存"的设置）、`save\history.db` 215 MB；`history\` 还没有（串口日志还没写过文件，面板里显示的是将来的位置）。
+- C 盘剩 20.7 GB，D 盘剩 98.8 GB。
+
+**状态**：未提交；等用户选。
+### 2026-12-17 "数据目录可选"：用户定了做法，Figma 设计稿推上去、他审过说按这版做
+
+**背景**：上一条里他没选。之后他问"升级后不清掉整个 D:\vibe-hmi，保留用户配置和日志可行吗，其他厂家上位机都是如何实现的"，
+调研后给了三条路，他选了"数据目录可选"；四道设计题全选推荐；设计稿推上去之后又问了四处，也全选推荐。界面代码这一步没动。
+
+**决策**：
+
+- 【用户决定】走"数据目录可选"这一条：默认位置不变（安装版仍在 `%APPDATA%\vibe-hmi\data`），系统设置页能把数据目录指到别处。
+- 【用户决定】入口在系统设置页"数据目录"这一行的最右边（"更改"）。
+- 【用户决定】搬家方式：复制过去，原来的先留着；完成时给"打开原位置"。
+- 【用户决定】目标文件夹里已经有数据：直接改用那里的数据，不复制、不覆盖，确认框里写明。
+- 【用户决定】便携版不提供更改，数据跟着程序走。
+- 【用户决定】复制进行中不能取消：对话框关不掉、没有按钮，左下角一句"复制期间不能取消，请不要关闭程序"。
+- 【用户决定】上次选的数据目录找不到了（移动硬盘没接上、文件夹被删了）：先用默认位置，系统设置页顶上出一条提示；
+  每次启动都先找上次的目录，找得到就改回去。
+- 【用户决定】选了不能用的文件夹：弹框写明选的是哪个、为什么不能用，按钮是"取消 / 重新选一个"。
+- 【用户决定】设计稿按这一版做："10 系统设置"从 2 帧加到 8 帧（"更改数据目录""已有数据""复制中""完成""不能用"
+  "数据目录找不到"）。
+- 【Agent 判断】设计稿里这一页画的是安装版：数据目录显示 `C:/…/vibe-hmi/data`，新位置是 `D:\vibe-hmi-data`。原来画的是
+  开发模式的路径，加上"更改"放不进一行（38 个等宽字符约 320 宽，这一行只剩 346），第一次推上去折成两行、把卡撑高了 22。
+- 【Agent 判断】"不能用"那一帧画"在程序自己的安装目录里"：他自己问过"不应该在安装目录吗"，这是最容易被选到的理由；
+  别的理由（没有权限写入、空间不够）同一副样子只换一句话。选的就是现在的位置时不弹框，只提示一句。
+- 【Agent 判断】"找不到"的提示条用橙色不用红色：数据没丢，盘接回来重开程序就改回去。这段时间的数据记在默认位置，
+  不自动合并。
+
+**放弃的方案**：
+
+- 改安装程序、升级时保留安装目录里的 data：electron-builder 的卸载脚本在升级时把整个安装目录移走再删，要改它自带的模板
+  （`customRemoveFiles`），以后升级 electron-builder 要重新对一遍；他选的是"数据目录可选"。
+- 让他改用便携版：不用改程序，但他要的是安装版。
+- 保持现状。
+- 复制中留一个"取消"按钮（他没选）：中途取消会留下拷了一半的文件夹，容易被认成"已有数据"。
+- 找不到上次的目录时开程序就弹框让他选、或者直接不开（他都没选）。
+- 选了不能用的文件夹时只在页面上提示一句（他没选）。
+- 设计稿再画"权限不够""空间不够"两帧：同一副样子只换一句话，写在帧说明里。
+
+**修改**：
+
+- `vibe-hmi/desktop/design/figma/figma-bridge/tools/pages-c.js`：`settings()` 重写——"数据目录"一行加"更改"，页面和"软件信息"卡
+  改成按路径生成的写法，加五个对话框、一条提示条、六帧。CRLF 没变。
+- `vibe-hmi/desktop/design/figma/design/pages/settings.json`：重新生成的。
+- Figma「上位机」文件：分区"10 系统设置 · 浅色 / 深色"各 8 帧；三个页一共 150 帧（原 138）。
+- 本机脚本（不入库）：`vibe-hmi/.debug/figma_patch_datadir.py`、`design/figma/out/check-datadir.js`。
+
+**验证**：
+
+- `gen-pages.js` 重新生成；`mock-run.js design/pages/settings.json` 浅、深各一遍：0 个错误、3 个提醒（三条提示文字各折成两行，
+  和原来"按时间段清理"的那一条一样）。
+- 推送两步没有失败的步骤；`tidy` 没有报不属于这套设计的画板。
+- `build.js run out/check-datadir.js`（只读）量过：改路径之前"数据目录"一行 44 高，改之后 22 高，两张信息卡都是 262 高（等高）；
+  "更改"的右缘 731 = 卡片内容的右缘；五个对话框都是 560 宽、上下居中，高 278 / 358 / 202 / 252 / 244；
+  进度条 512×6、已复制 317（62%）；"找不到"的提示条 992×62。
+- 系统设置 8 帧 × 浅深 = 16 张导出图都亲眼看过了。
+- 桥接用完停了，9223 / 9310 都没有监听。
+
+**没做的**：界面代码、测试；`design/DESIGN.md` 和 `design/figma/README.md` 里的帧数（61 / 122 / 138）还没改——实现做完一起改。
+
+**状态**：未提交；设计稿他审过了，接下来写代码。
+### 2026-12-17 "数据目录可选"：主进程和界面做完了（设计稿他审过之后），还没打进安装包
+
+**背景**：上一条里设计稿推上去、他选了"按这版做"。接着写代码：主进程的纯逻辑、三个通道、系统设置页的"更改"和对话框、
+单元测试、端到端、和设计稿对照。没打包（等他发话），代码不提交。
+
+**决策**：
+
+- 【用户决定】审设计稿时定的三处：复制中不能取消；上次的位置找不到时先用默认位置并提示；选了不能用的文件夹弹框说明原因。
+- 【Agent 判断】位置记在主进程：安装版的默认位置不变（用户数据目录下的 `data/`），改过的位置记在用户数据目录下的
+  `data-dir.json`；每次启动先找它，找不到先用默认位置并把找不到的告诉界面。便携版不提供（没有记录文件）。
+- 【Agent 判断】纯逻辑单独放在 `desktop/src/main/dataDir.ts`，只依赖 Node、不 import 别的源码（只 `import type`），
+  单元测试用 Node 的类型擦除直接跑它（`desktop/test/dataDir.test.mjs` 16 条）；Electron 的部分（弹对话框、环境变量、
+  `app.getPath`）留在 `ipc.ts` / `index.ts`。
+- 【Agent 判断】搬家：停后台 → 复制（目标里没有数据时）→ 写记录文件 → 拉起后台 → 用 `app.info` 核对后台用的就是新位置。
+  复制经过目标里的暂存文件夹 `.vibe-hmi-copy`，每个文件核对过大小才挪到正式位置、才写记录文件；没搬成什么都不变
+  （暂存的清掉、后台从原来的目录起来）。程序正在退出时不再拉起后台，免得留下占着串口的孤儿进程。
+- 【Agent 判断】"目标里已经有数据" = 有 `config` 或 `save` 文件夹，这时什么都不复制。目标里只有 `history` 时，
+  日志文件挪进去、同名的留着不动。
+- 【Agent 判断】核对"不能用"的顺序：不存在 → 在安装目录里面（安装版才有这一条）→ 就是现在的位置（不算不能用，只提示一句）
+  → 在现在的数据目录里面 → 写不进去 → 被同名的文件挡住 → 空间不够（三样的大小加 64 MB 余量，问 `statfs`，问不出来就不拦）。
+- 【Agent 判断】"更改"做成主色的文字按钮、粗体：第一版设计稿里是常规字重，对照界面时为了和界面上别的文字按钮一致改成了粗的，
+  设计稿跟着改了、重推了 Figma。它 22 高、没有左右的内边距，右缘和卡片内容的右缘对齐（组件库的文字按钮是 32 高、左右各 15）。
+- 【Agent 判断】"找不到"的提示条用橙色、三角图标（设计稿如此；数据没丢，盘接回来重开程序就改回去）；找不到的那段时间
+  数据记在默认位置，不自动合并。
+- 【Agent 判断】开发模式默认不提供"更改"（数据目录就是 `vibe-hmi/`，和旧界面共用）；验证时用 `VIBE_HMI_DATA_DIR`（默认位置）、
+  `VIBE_HMI_DATA_DIR_FILE`（记录文件，设了才有"更改"）、`VIBE_HMI_DATA_DIR_PICK`（一个文本文件，代替系统的文件夹对话框）
+  把它们指到临时目录。
+- 【Agent 判断】`Dialog` 组件加了一个 `icon` 参数（更改数据目录的框头是文件夹，不按语气画圈）、按钮行在只有 `footNote` 时也画
+  （复制中那一帧没有按钮）；`DialogBanner` 加了 `icon` 参数（"不能用"的红色提示条用三角，设计稿如此）。
+- 【Agent 判断】对照截图：`shots-compare.mjs` 用的是假后台、数据目录写死，搬不动；新写 `shots-compare-datadir.mjs` 用真后台
+  截"更改数据目录"的六帧，示例数据照 `seed_design.py` 铺、再补文件让"将复制过去"的数字和设计稿一样。
+- 【Agent 判断】顺手改掉文档里过时的一句：`design/DESIGN.md`、`desktop/README.md` 里写着"用户现在装的是 12-15 那一版"，
+  其实他 12-17 下午已经装上了 12:33 的包（只读核对过 `D:\vibe-hmi\resources\app.asar`）。
+
+**单元测试和对照里撞出来的坑**：
+
+- Windows 上把一个文件夹改名到一个同名**文件**上，`fs.rename` 不报错，直接把那个文件顶掉了（在 `.debug/tmp` 里单独试过）。
+  目标文件夹里有个叫 `config` / `save` / `history` 的文件时，搬过去会悄悄删掉它。现在核对时拦（`blocked`），
+  `copyData` 往正式位置挪的时候再拦一道。
+- 开发模式下环境变量给成空字符串时，`??` 把它当成"设了"（`canChange` 变成 true）：改成 `|| null`。
+- 给组件库的样式打补丁要写在 `styles.css` 末尾不进图层的那一段（`#root .…` / `body .…` 起头）：写在 `@layer components`
+  里的那条（"更改"22 高、没有内边距）没生效，按钮把那一行撑到 32 高。
+- 柔性布局里"路径 + 按钮"：路径那一块要 `flex-1`，按钮才靠到最右边；只写 `truncate` 的话按钮跟在路径后面。
+
+**放弃的方案**：
+
+- 把"数据目录放在哪"交给后台（Python）去管：后台靠 `--root` 定位，主进程每次拉起它之前都要知道位置，放在主进程一处最简单。
+- 复制中留"取消"按钮、找不到上次的目录时开程序就弹框（用户都没选，见上一条）。
+- 让 `shots-compare.mjs` 的假后台跟着数据目录走：假后台的启动参数里数据目录是写死的，要改 `fake_backend.py` 和 harness，
+  只为截图不值当。
+- "找不到"的提示做成红色：数据没丢，红色太重。
+- 同步复制（`copyFileSync`）：几百 MB 的历史库复制时会把主进程卡住，进度送不出去、窗口关不掉；改成流式复制（`pipeline`），
+  每复制 1 MB 报一次进度。
+- 设计稿里"更改"保持常规字重：和界面上别的文字按钮（都是粗的）不统一。
+
+**修改**：
+
+- 新：`desktop/src/main/dataDir.ts`、`desktop/src/renderer/src/pages/DataDirDialog.tsx`、
+  `desktop/src/renderer/src/state/dataDir.ts`、`desktop/test/dataDir.test.mjs`。
+- 改：`desktop/src/main/index.ts`（`dataDirConfig` 代替 `packagedRoot`，开发模式的三个环境变量，`whenReady` 里先定位置）、
+  `main/ipc.ts`（`dataDir` / `dataDirPick` / `dataDirMove` 三个通道）、`shared/ipc.ts`（四个通道名）、`shared/protocol.ts`
+  （数据目录的类型）、`preload/index.ts` 和 `index.d.ts`（四个函数）、`renderer/src/lib/hmi.ts`、`components/Dialog.tsx`、
+  `pages/SettingsPage.tsx`、`App.tsx`、`styles.css`。
+- 设计稿：`design/figma/figma-bridge/tools/pages-c.js`（"更改"改粗体）、`design/pages/settings.json`；Figma 的"10 系统设置"重推过。
+- 文档：`desktop/design/DESIGN.md`（沿革，第 3 节加"更改数据目录"，第 8 节三级那一行，第 11 节加一条并改掉"现在装的是 12-15"，
+  第 12 节 67 帧和新脚本）、`desktop/design/figma/README.md`（沿革，67 / 134 / 150 帧，"要守住的约定"和"构建器的几处坑"各加一条）、
+  `desktop/README.md`（现状、打包一节、目录结构、调试开关的三个变量、"要守住的约定"两条、验证工具、"还没做的"、对照）、
+  `vibe-hmi/README.md`、`vibe-hmi/AGENTS.md`。
+- 本机脚本（不入库）：新写 `.debug/electron/e2e-data-dir.mjs`、`shots-compare-datadir.mjs`、`diag-datadir-row.mjs`、
+  `.debug/patch_protocol_datadir.py`、`.debug/docpatch_datadir.py`、
+  `.debug/docpatch_datadir2.py`、`design/figma/out/check-datadir.js`；`shots-compare.mjs` 加了 `VIBE_HMI_DATA_DIR_FILE`；
+  `.debug/figma_patch_datadir.py` 改了一处。
+
+**验证**：
+
+- `npm run typecheck`、`npm run build`：都过。`npm test` 60 条（原 44 条加 16 条）。
+- `e2e-data-dir.mjs` 44 项，连跑三遍全过；`e2e-settings.mjs` 62/62。
+- 和设计稿对照（浅、深）：`10_系统设置` 94.9% / 94.8%（"更改"靠右之前是 90.5% / 90.4%）、`.按时间段清理` 95.5% / 95.4%、
+  `.更改数据目录` 92.5% / 92.8%、`.已有数据` 92.3% / 92.7%、`.复制中` 92.6% / 92.9%、`.完成` 92.6% / 92.8%、
+  `.不能用` 89.4% / 89.7%、`.数据目录找不到` 80.3% / 79.1%（这一帧顶栏是"未连接"，设计稿是连着的；剩下的是示例数据里的
+  数字和路径不一样）。进度条逐像素量过：都是 y 403–408、x 384–895。"更改"右缘 731 = 卡片内容的右缘，一行 22 高。
+- `make lint`、`make test`：都过。
+
+**没做的**：没打包。安装版里的"更改"、安装目录里面被拒、便携版没有入口这三样要等打包后在打出来的程序里实测；
+系统的文件夹对话框脚本点不了（开发模式下读一个文本文件代替）；"打开原位置"没有人工点过；空间不够、没有权限两种原因
+只有单元测试（真的造不出磁盘满、不让写的文件夹）。
+
+**状态**：未提交；等他发话打包。

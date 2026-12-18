@@ -2,6 +2,10 @@ import type {
   BackendEvent,
   BackendStatusInfo,
   CallResult,
+  DataDirInfo,
+  DataDirMoveResult,
+  DataDirPick,
+  DataDirProgress,
   FileFilter,
   SaveFileResult
 } from '../shared/protocol'
@@ -15,6 +19,10 @@ export interface HmiApi {
   restart(): Promise<void>
   saveFile(options: { name: string; content: string; title?: string; filters?: FileFilter[] }): Promise<CallResult<SaveFileResult>>
   showItem(path: string): Promise<boolean>
+  dataDir(): Promise<DataDirInfo>
+  pickDataDir(): Promise<DataDirPick>
+  moveDataDir(target: string): Promise<DataDirMoveResult>
+  onDataDirProgress(handler: (progress: DataDirProgress) => void): () => void
 }
 
 declare global {

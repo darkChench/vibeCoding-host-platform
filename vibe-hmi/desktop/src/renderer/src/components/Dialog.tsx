@@ -37,6 +37,7 @@ export function Dialog({
   onClose,
   width = 520,
   tone,
+  icon,
   title,
   children,
   footer,
@@ -48,11 +49,13 @@ export function Dialog({
   width?: number
   /** 图标的语气；不给就没有图标 */
   tone?: DialogTone
+  /** 自己指定标题行前面的图标（给了就不按 tone 画）：更改数据目录的框头是一个文件夹 */
+  icon?: ReactNode
   title: ReactNode
   children?: ReactNode
   /** 右下角的按钮，从左到右 */
   footer?: ReactNode
-  /** 按钮行左边的一句小字（次要色、12 的字） */
+  /** 按钮行左边的一句小字（次要色、12 的字）；没有按钮时它单独占一行（复制进度那一帧） */
   footNote?: ReactNode
   testId?: string
 }) {
@@ -73,11 +76,11 @@ export function Dialog({
           按 Tab 照样进到里面的控件，按 Esc 关框 */}
       <div className="flex flex-col gap-4 outline-none" tabIndex={0} data-testid={testId}>
         <div className="dialog-title flex items-center gap-2.5">
-          {tone && <DialogIcon tone={tone} />}
+          {icon !== undefined ? icon : tone ? <DialogIcon tone={tone} /> : null}
           <span className="text-lg leading-[26px] font-bold">{title}</span>
         </div>
         {children}
-        {footer && (
+        {(footer || footNote) && (
           <div className="dialog-footer flex items-center justify-end gap-3">
             {/* 小字占满左边的剩余宽度，按钮还是靠右 */}
             {footNote && <span className="dialog-foot-note mr-auto text-xs leading-[18px] text-fg-secondary">{footNote}</span>}
@@ -89,11 +92,19 @@ export function Dialog({
   )
 }
 
-/** 顶上的提示条：浅色的底、同色的图标和字（"删除后不可恢复"这类话） */
-export function DialogBanner({ tone = 'warning', children }: { tone?: 'warning' | 'danger'; children: ReactNode }) {
+/** 顶上的提示条：浅色的底、同色的图标和字（"删除后不可恢复"这类话）。icon 自己指定左边的图标（默认：三角；危险的是圆圈叉） */
+export function DialogBanner({
+  tone = 'warning',
+  icon,
+  children,
+}: {
+  tone?: 'warning' | 'danger'
+  icon?: ReactNode
+  children: ReactNode
+}) {
   return (
     <div className={`dialog-banner is-${tone}`}>
-      {tone === 'danger' ? <CircleX size={16} /> : <TriangleAlert size={16} />}
+      {icon !== undefined ? icon : tone === 'danger' ? <CircleX size={16} /> : <TriangleAlert size={16} />}
       <span>{children}</span>
     </div>
   )

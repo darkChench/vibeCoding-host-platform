@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, Space } from 'antd'
 import dayjs from 'dayjs'
-import { ChevronDown, ChevronUp, Plug, Plus } from '../components/icons'
+import { ChevronDown, ChevronUp, Plug, Plus, SkipForward } from '../components/icons'
 
 import type { SpecialValue } from '../../../shared/protocol'
 import { DeviceSelect } from '../components/DeviceSelect'
@@ -219,14 +219,28 @@ export function MonitorPage({ onOpen }: { onOpen: (page: PageId) => void }) {
               size="small"
               className="trend-card"
               title="短周期趋势"
-              // 跟着最新时右边是操作提示；缩放、拖动过之后写现在看的窗口
+              // 跟着最新时右边是操作提示；缩放、拖动过之后写现在看的窗口，旁边是"回到最新"（2026-12-17 从工具行挪过来的：
+              // 它和窗口说明说的是同一件事，挪走之后工具行才放得下两个下拉框的名字）。按钮 22 高（styles.css 的 .trend-latest），
+              // 卡头在缩放前后不变高，图区不会上下跳
               extra={
                 trendState.follow ? (
                   <span className="text-xs text-fg-secondary">滚轮缩放 · 拖动平移 · 双击回到最新</span>
                 ) : (
-                  <span className="text-xs" style={{ color: 'var(--color-primary)' }} data-testid="trend-window">
-                    {formatWindow(trendState.window)}
-                  </span>
+                  <>
+                    <span className="text-xs" style={{ color: 'var(--color-primary)' }} data-testid="trend-window">
+                      {formatWindow(trendState.window)}
+                    </span>
+                    <Button
+                      size="small"
+                      type="text"
+                      className="trend-latest"
+                      icon={<SkipForward size={14} />}
+                      onClick={() => trendController.followLatest()}
+                      data-testid="trend-latest"
+                    >
+                      回到最新
+                    </Button>
+                  </>
                 )
               }
             >

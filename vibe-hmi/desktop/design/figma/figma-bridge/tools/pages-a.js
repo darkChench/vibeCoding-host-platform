@@ -139,7 +139,8 @@ const TABS = ['串口原始日志', '诊断日志', '通信统计'];
 // 日志区跟主题走:浅色主题是浅灰底深色字(用户不要黑底);时间灰、发送蓝、接收绿、警告红
 const termLine = (time, dir, text) => Row([
   T(time, { style: 'caption', mono: true, color: C.sub }),
-  T(dir, { style: 'caption', mono: true, bold: true, color: dir === 'TX' ? C.primary : dir === 'RX' ? C.success : C.danger, w: 40 }),
+  // WARN 是红色;INFO(2026-12-17 的"已自动保存"提示行)是次要色
+  T(dir, { style: 'caption', mono: true, bold: true, color: dir === 'TX' ? C.primary : dir === 'RX' ? C.success : dir === 'WARN' ? C.danger : C.sub, w: 40 }),
   T(text, { style: 'caption', mono: true, color: C.text }),
 ], { name: '行/' + dir, w: 'fill', gap: 12 });
 const READ8 = '01 03 00 00 00 08 44 0C'; // 读 8 个采样参数(CRC 是算过的)
@@ -173,16 +174,21 @@ const RAW_LINES = [
 );
 // 设备发来的一行字(文字帧,以日期开头的)后面空一行,一眼分得清哪几行是同一帧(用户 2026-11-27 审第二版时定的;2026-12-03 对照时补进设计稿)
 const isTextFrame = (text) => /^20\d\d-/.test(text);
-const terminal = () => Col(RAW_LINES.flatMap((l) => [termLine(l[0], l[1], l[2])].concat(isTextFrame(l[2]) ? [Row([], { name: '空行', h: 18 })] : [])), { name: '终端', w: 'fill', h: 'fill', padding: 16, gap: 2, fill: C.alt, radius: 'radius/sm', scroll: true });
+// "已自动保存"的提示行(2026-12-17):自动保存写完一个文件,终端不清空、只多这一行(用户定的;旧界面是清空终端)。插在第 15 行后面
+const SAVED_LINE = ['14:32:05.402', 'INFO', '已自动保存：serial_log_2026-12-02_143205.txt（10.0 MB）'];
+const SAVED_LINES = RAW_LINES.slice(0, 15).concat([SAVED_LINE], RAW_LINES.slice(15));
+const terminal = (lines) => Col((lines || RAW_LINES).flatMap((l) => [termLine(l[0], l[1], l[2])].concat(isTextFrame(l[2]) ? [Row([], { name: '空行', h: 18 })] : [])), { name: '终端', w: 'fill', h: 'fill', padding: 16, gap: 2, fill: C.alt, radius: 'radius/sm', scroll: true });
 const sendBar = (enabled) => Row([
   Input('输入发送内容，如 01 03 00 00 00 01（回车发送）', { grow: 1, mono: true, placeholder: true, name: '发送内容' }),
   Select('HEX', { w: 96, name: '发送格式' }),
   Select('无', { w: 96, name: '行结束符' }),
   Button('发送', { kind: 'primary', icon: 'arrowUp', disabled: !enabled }),
 ], { name: '发送栏', w: 'fill', gap: 8, crossAlign: 'center' });
-const serialToolbar = (tab, extOpen) => Row([
+const serialToolbar = (tab, extOpen, saveOpen) => Row([
   Segmented(TABS, tab),
-  Row([Checkbox(true, '时间戳'), Segmented(['ASCII', 'HEX'], 'ASCII'), Button('扩展指令', { kind: 'secondary', size: 'sm', icon: 'bookmark', active: extOpen }), Button('清空', { kind: 'ghost', size: 'sm', icon: 'eraser' })], { name: '右侧', gap: 12, crossAlign: 'center' }),
+  Row([Checkbox(true, '时间戳'), Segmented(['ASCII', 'HEX'], 'ASCII'), Button('扩展指令', { kind: 'secondary', size: 'sm', icon: 'bookmark', active: extOpen }),
+    // 日志保存(2026-12-17 用户提的):点开是面板(savePanel);放在"扩展指令"后面、"清空"前面
+    Button('日志保存', { kind: 'secondary', size: 'sm', icon: 'save', active: saveOpen }), Button('清空', { kind: 'ghost', size: 'sm', icon: 'eraser' })], { name: '右侧', gap: 12, crossAlign: 'center' }),
 ], { name: '工具行', w: 'fill', align: 'spaceBetween', crossAlign: 'center' });
 
 // 扩展指令:存常用指令的面板。每行前面的复选框决定这一条按 HEX 还是 ASCII 发;最多 100 条,多了滚动。
@@ -213,6 +219,33 @@ const extPanel = () => Col([
   T('最多 100 条，保存在本机，下次打开还在', { style: 'caption', color: C.sub }),
 ], { name: '扩展指令面板', x: 756, y: 188, w: 480, h: 'hug', padding: 16, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
 
+// 日志保存(2026-12-17 用户提的:像旧界面那样自动把串口原始数据存到本地,能设要不要自动存、多少存一次)。
+// 开关、档位、两个按钮全摆在页签那一行放不下(1280 宽下只剩 324 像素,全摆出来要 430 左右),他在选择题里选了收进这一个弹层。
+// on 是"自动保存"开着;关着时档位那一行变淡、下面多一句说明(他定的:关着时后台照样记着、最多留一档,"立即保存"能存下来)。
+// 档位的下拉列表不在面板里,画在帧的 overlay 上(mbDrop)。挂在"日志保存"按钮下面,右缘和卡片内容区对齐(按钮右边还有"清空")
+const MB_OPTIONS = ['1 MB', '5 MB', '10 MB', '20 MB', '50 MB'];
+const savePanel = (o = {}) => {
+  const on = o.on !== false;
+  return Col([
+    Row([T('保存串口日志', { bold: true, name: '标题', grow: 1 }), IconButton('x', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: '关闭' })], { name: '头', w: 'fill', gap: 8, crossAlign: 'center' }),
+    Row([T('自动保存', { name: '标签/自动保存', grow: 1 }), L.Switch(on)], { name: '自动保存', w: 'fill', gap: 12, crossAlign: 'center' }),
+    Row([T('每'), Select(o.mb || '10 MB', Object.assign({ w: 104, name: '档位' }, o.dropOpen ? { open: true } : {})), T('保存一次')], {
+      name: '档位行', w: 'fill', gap: 8, crossAlign: 'center', opacity: on ? undefined : 0.45 }),
+    on ? null : T('关着时后台照样记着最近的一档，点"立即保存"能存下来', { style: 'caption', color: C.sub, name: '说明/关着' }),
+    Row([{ type: 'rect', name: '线', w: 'fill', h: 1, fill: C.border }], { name: '分隔线', w: 'fill', h: 1 }),
+    Col([
+      T('已保存 3 个文件，共 28.4 MB', { style: 'caption', color: C.sub, name: '信息/已保存' }),
+      T('history\\serial_log_2026-12-02_143205.txt', { style: 'caption', mono: true, color: C.sub, name: '信息/最近一个' }),
+    ], { name: '信息', w: 'fill', gap: 2 }),
+    // "立即保存"不做主色:这一页的主操作是"发送"(一页只有一个)
+    Row([Button('打开本地保存', { kind: 'ghost', icon: 'folder' }), Button('立即保存', { icon: 'save' })], { name: '底部', w: 'fill', gap: 8, align: 'end' }),
+  ], { name: '日志保存面板', x: 836, y: 188, w: 400, h: 'hug', padding: 16, gap: 12, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+};
+// 档位的下拉列表(组件库的下拉列表,不是 Menu:每档 36 高、五档全露出来;选中的那档铺主色浅底、字加粗):挂在档位下拉框下面 4
+const mbDrop = (x, y, value) => Col(MB_OPTIONS.map((label) => Row([T(label, { grow: 1, bold: label === value })], {
+  name: '项/' + label, w: 'fill', h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: label === value ? C.soft : null,
+})), { name: '档位下拉', x, y, w: 104, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+
 function serial() {
   const frame = (name, connected, note, body, overlay) => Page({
     name, note, active: 'serial', connected, tags: Object.assign({}, L.TAGS, { serial: connected ? L.TAGS.serial : OFFLINE }),
@@ -225,11 +258,19 @@ function serial() {
     Kpi({ label: '丢包', value: '0 次', sub: '0%', tone: 'success' }),
     Kpi({ label: 'CRC 错误', value: '0 次', sub: '校验失败的帧' }),
   ], { name: '统计', w: 'fill', gap: 16 });
+  // 档位下拉列表的位置:面板里档位下拉框(875, 279, 36 高)的下面 4——2026-12-17 推上去之后在 Figma 里量的(out/check-save.js)
+  const MB = { x: 875, y: 319 };
   return spec('P03_serial', '03 串口连接', [
-    frame('03_串口连接', true, '一整块日志区(浅灰底深色字):页签、时间戳/ASCII-HEX/扩展指令/清空在上面一行，发送栏固定在下面。日志区占满剩下的高度。"发送"只在连上以后才是主操作。',
+    frame('03_串口连接', true, '一整块日志区(浅灰底深色字):页签、时间戳/ASCII-HEX/扩展指令/日志保存/清空在上面一行，发送栏固定在下面。日志区占满剩下的高度。"发送"只在连上以后才是主操作。',
       [serialToolbar('串口原始日志'), terminal(), sendBar(true)]),
     frame('03_串口连接.扩展指令', true, '点工具行的"扩展指令"弹出面板(在按钮下面、右缘对齐卡片)：存常用指令。每行前面的复选框决定这一条按 HEX 还是 ASCII 发；点"发送"发出去、日志里多一条 TX；鼠标停在一行上才出现删除；最多 100 条，多了滚动；存在本机。',
       [serialToolbar('串口原始日志', true), terminal(), sendBar(true)], [extPanel()]),
+    frame('03_串口连接.日志保存', true, '点工具行的"日志保存"弹出面板(在按钮下面、右缘对齐卡片,和扩展指令一样)：自动保存的开关、每多少 MB 保存一次、目录里已有几个日志文件、最近一个文件的名字，最下面是"打开本地保存"和"立即保存"。"立即保存"不做主色(这一页的主操作是"发送")。自动保存默认开着、10 MB 一档(同旧界面)。终端里刚写完一个文件时不清空，只多一行"已自动保存：文件名（大小）"(用户定的;旧界面是清空终端)。',
+      [serialToolbar('串口原始日志', false, true), terminal(SAVED_LINES), sendBar(true)], [savePanel({})]),
+    frame('03_串口连接.日志保存.自动保存关', true, '"自动保存"关着：档位那一行变淡，下面多一句说明。关着只是不自动写文件——后台照样记着、最多留最近的一档，点"立即保存"能存下来(用户定的)。',
+      [serialToolbar('串口原始日志', false, true), terminal(), sendBar(true)], [savePanel({ on: false })]),
+    frame('03_串口连接.日志保存.档位', true, '档位的下拉列表(组件库的下拉,每档 36 高、五档全露出来)：1 / 5 / 10 / 20 / 50 MB，默认 10 MB(旧界面写死的是 10 MB)。记的是串口线上收发的帧,文件和旧界面一个样子:history\\serial_log_年-月-日_时分秒.txt,一行是"时间  TX/RX  HEX 报文"。',
+      [serialToolbar('串口原始日志', false, true), terminal(), sendBar(true)], [savePanel({ dropOpen: true }), mbDrop(MB.x, MB.y, '10 MB')]),
     frame('03_串口连接.通信统计', true, '第三个页签：本次连接的收发统计。发送栏和别的页签一样固定在下面(切到这个页签也能发指令；2026-12-03 对照界面时补上)。',
       [serialToolbar('通信统计'), stats, Col([InfoRow('丢包率', '本次连接里失败的请求 / 总请求，新建连接时清零')], { name: '说明', w: 'fill', padding: 12, fill: C.alt, radius: 'radius/sm' }),
        Col([], { name: '留白', w: 'fill', h: 'fill' }), sendBar(true)]),
@@ -315,8 +356,12 @@ const gridH = (cards, cardH) => Math.ceil(cards.length / 2) * cardH + (Math.ceil
 const dropButton = (text, open) => Row([T(text, { style: 'caption', bold: true, color: open ? C.primary : C.text }), L.Icon('chevronDown', 14, open ? C.primary : C.sub)], {
   name: '按钮/' + text, h: 32, padding: [0, 12], gap: 6, crossAlign: 'center', radius: 'radius/sm', fill: open ? C.soft : C.alt,
 });
-// 工具行一行放完(曲线到 30 条也不挤):[独立](每条曲线自己一张图)、模式、曲线(下拉里勾选显隐和分组)、自动量程、时间范围、通讯间隔,
-// [缩放过:回到最新] …… 暂停 / 开始采样、清除
+// 工具行一行放完(曲线到 30 条也不挤):[独立](每条曲线自己一张图)、模式、曲线(下拉里勾选显隐和分组)、自动量程、
+// 时间范围 [下拉]、通讯间隔 [下拉] …… 暂停 / 开始采样、清除
+// 两个下拉框前面有名字(2026-12-17 用户提的:"每 1 秒"前面没有文字,别的用户不知道这个下拉框是什么;"1 分钟"同理,
+// 他在选择题里选了一起加):灰色小字 + 下拉框,和"自动量程"一种写法。工具行缩放后只剩 50 像素,放不下两个名字,所以下拉框按文字
+// 收窄(时间范围 110 → 96,最长的"10 分钟"放得下;通讯间隔还是 110:最长的"每 15 分钟"文字有 64 宽,104 时正好顶到右边的箭头,
+// 界面上量过)、"回到最新"挪到了卡头(见 trendArea)。量各种状态下富余的脚本:.debug/electron/diag-toolbar-space.mjs
 // "曲线 N"的 N 是显示中的条数(和界面一样);没写 curveCount 就按这一帧画的分组数
 // mode 写 'single' 是"独立"开着:按钮是主色浅底,后面三种多曲线的画法变灰、没有选中哪一片
 const trendToolbar = (sampling, o = {}) => Row([
@@ -324,20 +369,26 @@ const trendToolbar = (sampling, o = {}) => Row([
   Object.assign(Segmented(['分组', '叠加', '归一化'], o.mode || '分组', { h: 28 }), o.mode === 'single' ? { opacity: 0.45 } : {}),
   dropButton('曲线 ' + (o.curveCount || (o.groups || GROUPS).reduce((n, g) => n + g.keys.length, 0)), !!o.curvesOpen),
   Row([L.Switch(o.autoRange !== false), T('自动量程', { style: 'caption', color: C.sub })], { name: '自动量程', gap: 6, crossAlign: 'center' }),
-  Select('1 分钟', { w: 110, h: 32, name: '时间范围' }),
+  Row([T('时间范围', { style: 'caption', color: C.sub, name: '标签/时间范围' }), Select('1 分钟', { w: 96, h: 32, name: '时间范围' })], {
+    name: '时间范围组', gap: 6, crossAlign: 'center' }),
   // 通讯间隔(2026-12-16 用户提的):和时间范围各管各的——时间范围只管曲线画多长,通讯间隔只管后台多久读一轮
-  Select('每 1 秒', Object.assign({ w: 110, h: 32, name: '通讯间隔' }, o.intervalOpen ? { open: true } : {})),
-  o.zoomed ? Button('回到最新', { kind: 'secondary', size: 'sm', icon: 'skipForward' }) : null,
+  Row([T('通讯间隔', { style: 'caption', color: C.sub, name: '标签/通讯间隔' }),
+    Select('每 1 秒', Object.assign({ w: 110, h: 32, name: '通讯间隔' }, o.intervalOpen ? { open: true } : {}))], {
+    name: '通讯间隔组', gap: 6, crossAlign: 'center' }),
   Row([], { name: '撑开', grow: 1, h: 1 }),
   sampling ? Button('暂停', { kind: 'danger', size: 'sm', icon: 'pause' }) : Button('开始采样', { kind: 'primary', size: 'sm', icon: 'play' }),
   Button('清除', { kind: 'secondary', size: 'sm', icon: 'eraser' }),
 ], { name: '工具行', w: 'fill', h: 32, gap: 8, crossAlign: 'center' });
-// 趋势卡:卡头右边跟着最新时写操作提示,缩放、拖动过之后写现在看的窗口;按内容撑开
+// 趋势卡:卡头右边跟着最新时写操作提示,缩放、拖动过之后写现在看的窗口和"回到最新"(2026-12-17 从工具行挪到这里:
+// 它和窗口说明说的是同一件事;挪走之后工具行才放得下两个下拉框的名字);按内容撑开
 const trendArea = (sampling, o) => Card({
   title: '短周期趋势',
-  extra: [o.zoomed
-    ? T('已缩放：14:31:20 ～ 14:31:40（20 秒）', { style: 'caption', color: C.primary, name: '窗口' })
-    : T('滚轮缩放 · 拖动平移 · 双击回到最新', { style: 'caption', color: C.sub, name: '操作提示' })],
+  extra: o.zoomed ? [
+    T('已缩放：14:31:20 ～ 14:31:40（20 秒）', { style: 'caption', color: C.primary, name: '窗口' }),
+    // 主色的字 + 图标、22 高(和标题一样高):卡头在缩放前后不变高,图区不会上下跳。界面里卡头至少 32 高,按钮做的 28
+    Row([Icon('skipForward', 14, C.primary), T('回到最新', { style: 'caption', bold: true, color: C.primary })], {
+      name: '按钮/回到最新', h: 22, padding: [0, 4], gap: 6, crossAlign: 'center' }),
+  ] : [T('滚轮缩放 · 拖动平移 · 双击回到最新', { style: 'caption', color: C.sub, name: '操作提示' })],
   gap: 12,
   children: [trendToolbar(sampling, o), o.body],
 });
@@ -572,8 +623,9 @@ function monitor() {
     name: '项/' + label, w: 'fill', h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: i === 0 ? C.soft : null,
   })), { name: '通讯间隔下拉', x, y, w: 110, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
   // 挂在那个下拉框的上面(下面放不下,组件库把它翻到了上面):左缘对齐、列表的底边离框的上缘 4。
-  // 坐标是 2026-12-16 晚上推上去之后在 Figma 里量的:下拉框在 (815, 643),列表 296 + 上下边线 2 = 298 高 → 643 − 4 − 298
-  const INTERVAL_X = 815; const INTERVAL_Y = 341;
+  // 2026-12-17 两个下拉框前面加了名字:时间范围组宽了 40、通讯间隔的名字 54,下拉框从 815 挪到 909(推上去之后再核一遍);
+  // 列表 296 + 上下边线 2 = 298 高 → 643 − 4 − 298
+  const INTERVAL_X = 909; const INTERVAL_Y = 341;
   return spec('P04_monitor', '04 实时监控', [
     page('04_实时监控', '采集中(2026-12-15 起切到别的页面采样不停,导航栏"实时监控"是绿色的"采集中")。' + PAGE_NOTE + '第一屏只露出来第一行图卡的上半截,往下滚看全部(见"滚动"那一帧)。默认的分组分图:同单位、量程接近的合在一张,两张一行、各 200 高、各有一根纵轴。状态监测:参数配置里"状态展示"选了"是"的参数,一个一格——读数是 1 绿灯、是 0 红灯,读数用同色的字再写一遍;卡头只有标题、标签和右边的收起箭头(原来有一句汇总,2026-12-16 用户让去掉了);右边的箭头能把它收起。这台设备没有状态参数时整栏不出现。',
       Object.assign({}, top, { sampling: true, status: RED, trend: grouped({}) })),
@@ -587,7 +639,7 @@ function monitor() {
       Object.assign({}, top, { sampling: true, status: { list: STATUS_FOUR, states: { 1: { state: 'fail', error: '读取失败：超时' }, 2: { state: 'odd', value: '2' } } }, trend: grouped({}) })),
     page('04_实时监控.点位卡收起', '点位卡收成只剩卡头(用户 2026-12-04 定的):状态监测和趋势跟着上移;两行图卡要看全再往下滚。工具行一行放完。',
       Object.assign({}, top, { sampling: true, tilesUp: true, status: GOOD, trend: grouped({}) })),
-    page('04_实时监控.通讯间隔', '"通讯间隔"的下拉(2026-12-16 用户提的:原来每一档时间范围绑着一个通讯间隔——选 1 小时就 10 秒读一轮;现在和时间范围各管各的):每 1 / 2 / 5 / 10 / 30 秒、每 1 / 5 / 15 分钟,默认每 1 秒,记在本机(不分设备)。采样中改了下一轮就生效,不动曲线;历史库照旧每轮存一条。下拉框下面放不下,组件库把它翻到了上面;八档全露出来,不用滚。',
+    page('04_实时监控.通讯间隔', '"通讯间隔"的下拉(2026-12-16 用户提的:原来每一档时间范围绑着一个通讯间隔——选 1 小时就 10 秒读一轮;现在和时间范围各管各的):每 1 / 2 / 5 / 10 / 30 秒、每 1 / 5 / 15 分钟,默认每 1 秒,记在本机(不分设备)。采样中改了下一轮就生效,不动曲线;历史库照旧每轮存一条。下拉框前面写着"通讯间隔"(2026-12-17 用户提的:光一个"每 1 秒",别的用户不知道这个下拉框是什么;"1 分钟"同理,时间范围前面也加了名字,两个下拉框按文字收窄)。下拉框下面放不下,组件库把它翻到了上面;八档全露出来,不用滚。',
       Object.assign({}, interval, { trend: grouped({ intervalOpen: true }) }), [pollIntervalDrop(INTERVAL_X, INTERVAL_Y)]),
     page('04_实时监控.联动', '鼠标停在任意一张图上:所有图同一条竖虚线(同一个时刻),旁边只有一个提示框,列出这一刻每条曲线的值和单位。这一帧画成滚到底的样子。',
       link, [trendTooltip(521, 651 + shift(link))]),
@@ -603,7 +655,7 @@ function monitor() {
       wide('归一化', normalizedCard())),
     page('04_实时监控.独立', '"独立"画法(2026-12-14 用户提的):每条曲线自己一张图,不用再一条条"移到分组"。两张一行、各 200 高;每张图的量程按它自己那条曲线定。开着时"独立"按钮是主色浅底,后面三种多曲线的画法变灰;再点一次"独立"、或点那三种里的任意一种就回去。图卡的"更多"菜单里没有"移到分组"(每张已经只有一条)。八张图卡四行,一屏放不下:画成滚到趋势卡的卡头贴着页头。',
       single),
-    page('04_实时监控.缩放', '滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口,工具行多一个"回到最新"(双击图也回去)。所有图的横轴一起缩放、平移。画成滚到底的样子。',
+    page('04_实时监控.缩放', '滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口、旁边是"回到最新"(2026-12-17 从工具行挪过来的;双击图也回去)。所有图的横轴一起缩放、平移。画成滚到底的样子。',
       Object.assign({}, bottom, { sampling: true, status: GOOD, trend: grouped({ groups: ZOOM_GROUPS, n: 20, times: ZOOM_X, zoomed: true }) })),
     page('04_实时监控.未采样', '连上了但没开始采样:读数是 --,状态监测是灰的虚线圈 + "未采样",图区只有一句提示,主操作是"开始采样"。2026-12-15 起离开这一页采样不再停:在别的页面上,导航栏"实时监控"那一项是绿色的"采集中"(这一帧没在采样,还是"8 点");回到这一页,离开那段的曲线接着画。',
       Object.assign({}, top, { sampling: false, status: RED, view: { tags: L.TAGS }, trend: { body: emptyTrend, gridH: GRID_H } })),

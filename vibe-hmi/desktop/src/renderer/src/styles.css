@@ -1014,6 +1014,14 @@ body .hmi-dialog .ant-modal-body {
   border-color: var(--color-line);
 }
 
+/* 信息行（22 高）里的文字按钮——系统设置"数据目录"的"更改"（2026-12-17）：和这一行一样高、左右不留内边距，
+   右缘和卡片内容的右缘对齐（设计稿如此）。组件库的文字按钮是 32 高、左右各 15，放进去会把这一行撑高 */
+#root .info-value .ant-btn-link.info-row-link {
+  height: 22px;
+  padding: 0;
+  line-height: 22px;
+}
+
 #root .ant-card-head {
   display: flex;
   flex-direction: row;
@@ -1421,9 +1429,11 @@ body .ant-popover-container {
   border-radius: 10px;
 }
 
-/* 下拉列表（Select 展开的那一层）的底也是卡片色：深色主题里组件库默认给它亮一档的浮层色，和对话框、趋势区的弹出层
-   （都是卡片色）不是一块，设计稿里也是卡片色（2026-12-16 晚上对照"通讯间隔"那一帧时发现的） */
-body .ant-select-dropdown {
+/* 下拉列表、浮层（扩展指令、日志保存这类面板）的底也是卡片色：深色主题里组件库默认给它们亮一档的浮层色，和对话框、趋势区的弹出层
+   （都是卡片色）不是一块，设计稿里也是卡片色（2026-12-16 晚上对照"通讯间隔"那一帧时发现下拉列表的，2026-12-17 对照"日志保存"时发现浮层的）。
+   浮层要写到里面那一层（.ant-popover .ant-popover-container）：组件库给它底色的规则是两层类名，短了盖不住 */
+body .ant-select-dropdown,
+body .ant-popover .ant-popover-container {
   background: var(--color-surface);
 }
 
@@ -1947,9 +1957,38 @@ body .ant-popover.trend-popup .ant-popover-container {
   padding: 0 20px 14px;
 }
 
-/* 短周期趋势卡：卡头右边只有一行说明文字，卡头 22 高（设计稿） */
+/* 短周期趋势卡：卡头右边是一行说明文字（缩放、拖动过之后多一个"回到最新"），卡头 22 高（设计稿） */
 #root .ant-card.trend-card > .ant-card-head {
   min-height: 22px;
+}
+
+/* 卡头里的"回到最新"：主色的字和图标、12 的字、22 高——和卡头一样高，缩放前后卡头不变高、图区不会上下跳。
+   工具行的小号按钮是 32 高，放不进 22 高的卡头，所以单独定（2026-12-17 从工具行挪过来的）。
+   组件库不带边的按钮还留着 1 像素的透明边，去掉它宽度才对得上设计稿（76 = 4 + 图标 14 + 6 + 字 48 + 4） */
+body .ant-btn.trend-latest {
+  height: 22px;
+  padding-inline: 4px;
+  border-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-primary);
+}
+
+/* "日志保存"面板里，自动保存关着时的档位下拉：整行已经是 45% 的淡（设计稿），组件库"不可用"的灰底和更淡的字会叠得太淡，
+   改回白底、原来的字色。组件库第 6 版的底色和字色画在 .ant-select 根元素上（没有第 5 版的 .ant-select-selector 那一层了） */
+body .serial-save-size .ant-select.ant-select-disabled {
+  background: var(--color-surface);
+  color: var(--color-fg);
+  cursor: default;
+}
+
+body .serial-save-size .ant-select.ant-select-disabled .ant-select-content,
+body .serial-save-size .ant-select.ant-select-disabled .ant-select-input {
+  color: var(--color-fg);
+}
+
+body .serial-save-size .ant-select.ant-select-disabled .ant-select-suffix {
+  color: var(--color-fg-secondary);
 }
 
 /* ---------- 状态监测（实时监控页里的一栏，2026-12-15 用户提的）---------- */

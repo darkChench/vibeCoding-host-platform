@@ -1,4 +1,13 @@
-import type { BackendEventName, BackendEvents, CallResult, FileFilter } from '../../../shared/protocol'
+import type {
+  BackendEventName,
+  BackendEvents,
+  CallResult,
+  DataDirInfo,
+  DataDirMoveResult,
+  DataDirPick,
+  DataDirProgress,
+  FileFilter
+} from '../../../shared/protocol'
 
 /** 后台调用失败。code 是 rpc 错误码（负数），或传输层的原因（not-running / timeout / write / exited） */
 export class BackendError extends Error {
@@ -31,6 +40,22 @@ export async function saveTextFile(
 /** 在资源管理器里显示某个文件（导出成功之后的"打开所在位置"） */
 export function showItem(path: string): void {
   void window.hmi.showItem(path)
+}
+
+/** 数据目录现在在哪、能不能改（主进程说了算：位置记在它那边） */
+export function dataDirInfo(): Promise<DataDirInfo> {
+  return window.hmi.dataDir()
+}
+
+/** 点"更改"：主进程弹系统的文件夹对话框，用户选完顺手核对。取消时带着 canceled */
+export function pickDataDir(): Promise<DataDirPick> {
+  return window.hmi.pickDataDir()
+}
+
+/** 把数据目录搬到选好的文件夹；复制期间的进度从 onProgress 出来 */
+export function moveDataDir(target: string, onProgress?: (progress: DataDirProgress) => void): Promise<DataDirMoveResult> {
+  const off = onProgress ? window.hmi.onDataDirProgress(onProgress) : () => {}
+  return window.hmi.moveDataDir(target).finally(off)
 }
 
 /** 订阅一种后台事件，返回取消订阅函数 */

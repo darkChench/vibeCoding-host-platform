@@ -3,8 +3,8 @@
 
 每个方法收一个 params 字典、返回能转成 JSON 的结果：
 参数不对抛 invalid_params，业务上做不了抛 RpcError（消息会原样显示给用户）。
-界面迁移到哪一页，就补哪一组方法。目前有：应用信息、串口、设备、参数、状态策略、报警、历史数据、国网配置、轮询、
-系统设置、模型配置、AI 助手。
+界面迁移到哪一页，就补哪一组方法。目前有：应用信息、串口、串口日志、设备、参数、状态策略、报警、历史数据、国网配置、
+轮询、系统设置、模型配置、AI 助手。
 
 所有方法都在 rpc 的分发线程上被顺序调用（见 rpc.py 的线程模型）；要联网、可能很慢的（测试模型连接、AI 对话）用 start_job 放到工作线程。
 """
@@ -21,7 +21,7 @@ from typing import Any, Callable
 from .. import history_db, paths
 from ..store import DEFAULT_POLICY, _parse_addr, store
 from ..serial.serial_manager import serial_manager
-from . import assistant, gw, maintenance, model_config, regmgr, rpc
+from . import assistant, gw, maintenance, model_config, regmgr, rpc, serial_log
 from .poller import Poller
 
 APP_NAME = "multi-protocol-hmi"
@@ -187,17 +187,34 @@ def platform_name() -> str:
     return f"{platform_module.system()} {platform_module.release()} ({platform_module.version()})"
 
 
-def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) -> dict[str, Callable[[dict], Any]]:
+def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
+                  flush_serial_log: bool = False) -> dict[str, Callable[[dict], Any]]:
     """把方法表和后台里的线程、串口事件接到 rpc 服务器上，返回"方法名 → 函数"的表。
 
     purge_on_start 给一个秒数，启动这么久之后自动清理一次过期的历史数据（后台进程入口用）；
     不给就不清理，测试里调用方法表时不会碰任何库。
+    flush_serial_log 为 true（后台进程入口用）时，收尾把串口日志里攒着的行写成一个文件（自动保存开着时）；
+    不给就不写，测试里调用方法表不会往数据目录里写东西。
     """
+    # ===== 串口原始日志的记录器（2026-12-17 用户要的：像旧界面那样自动把串口线上收发的帧存到本地；见 serial_log.py）=====
+    def log_saved(info: dict):
+        """自动保存写完（或写不进去）一个文件：告诉界面，终端里加一行"已自动保存"的提示"""
+        server.emit("serial_log.saved", info)
+
+    root = paths.app_root()
+    recorder = serial_log.SerialLog(os.path.join(root, "history"), os.path.join(root, "config", "serial_log.json"),
+                                    on_saved=log_saved)
+
+    def on_log(direction: str, label: str, content: str):
+        server.emit("log.line", {"direction": direction, "label": label, "content": content})
+        # 真实收发的帧（TX / RX）才进串口日志文件；超时、校验失败这些诊断信息不进（用户定的）
+        if direction in ("tx", "rx") and label in ("TX", "RX"):
+            recorder.record(direction, label, content)
+
     # ===== 轮询线程 =====
     poller = Poller(
         on_tick=lambda result: server.emit("poll.tick", result),
-        on_log=lambda direction, label, content: server.emit(
-            "log.line", {"direction": direction, "label": label, "content": content}),
+        on_log=on_log,
         on_stopped=lambda reason: server.emit("poll.stopped", {"reason": reason}),
     )
 
@@ -231,6 +248,8 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
 
     def on_data_received(data: bytes):
         server.emit("serial.data", {"hex": data.hex().upper()})
+        # 设备主动推上来的字节也进串口日志（按"静默 50 毫秒"成帧，和界面终端一样）
+        recorder.push_rx(data.hex().upper())
 
     ticker: _Ticker | None = None
     serial_manager.connection_changed.connect(on_connection_changed)
@@ -281,7 +300,38 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         """手动发送一帧（串口页）。设备主动上报的数据走 serial.data 事件。"""
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
-        return {"ok": serial_manager.send(_hex_to_bytes(params.get("hex")))}
+        data = _hex_to_bytes(params.get("hex"))
+        ok = serial_manager.send(data)
+        if ok:
+            # 发出去的这一帧进串口日志（界面终端里的那一行 TX 是界面自己记的）
+            recorder.record("tx", "TX", serial_log.spaced_hex(data.hex().upper()))
+        return {"ok": ok}
+
+    # ===== 串口日志（串口页的"日志保存"面板；文件、档位、自动保存见 serial_log.py）=====
+    def serial_log_get(_params: dict) -> dict:
+        """串口日志的设置和现状"""
+        return recorder.status()
+
+    def serial_log_set_settings(params: dict) -> dict:
+        """改"要不要自动保存"和"多少存一次"（至少给一个），存进 config/serial_log.json。返回改完之后的现状"""
+        auto = params.get("auto_save")
+        if auto is not None and not isinstance(auto, bool):
+            raise rpc.invalid_params("auto_save 必须是 true、false 或者不给")
+        mb = params.get("max_mb")
+        if mb is not None and (isinstance(mb, bool) or not isinstance(mb, int) or mb not in serial_log.MB_CHOICES):
+            raise rpc.invalid_params("max_mb 必须是 " + " / ".join(str(v) for v in serial_log.MB_CHOICES) + " 之一")
+        if auto is None and mb is None:
+            raise rpc.invalid_params("auto_save 和 max_mb 至少给一个")
+        return recorder.update_settings(auto, mb)
+
+    def serial_log_save_now(_params: dict) -> dict:
+        """立即保存：攒着的行写成一个文件（写完清空，所以每一行只进一个文件）。没有可存的报错"""
+        info = recorder.save_now()
+        if info is None:
+            raise rpc.RpcError("还没有可保存的串口数据")
+        if not info["ok"]:
+            raise rpc.RpcError(info["error"])
+        return info
 
     # ===== 状态策略 =====
     def policy_get(_params: dict) -> dict:
@@ -1180,6 +1230,8 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         serial_manager.connection_changed.disconnect(on_connection_changed)
         serial_manager.data_received.disconnect(on_data_received)
         serial_manager.disconnect()
+        # 串口日志收尾：正式运行的后台进程把攒着的行写成一个文件（自动保存开着时），测试里不写
+        recorder.close(flush=flush_serial_log)
 
     server.on_shutdown = shutdown
 
@@ -1191,6 +1243,9 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None) ->
         "serial.disconnect": serial_disconnect,
         "serial.get_state": serial_get_state,
         "serial.send": serial_send,
+        "serial_log.get": serial_log_get,
+        "serial_log.set_settings": serial_log_set_settings,
+        "serial_log.save_now": serial_log_save_now,
         "device.list": device_list,
         "device.get_current": device_get_current,
         "device.set_current": device_set_current,

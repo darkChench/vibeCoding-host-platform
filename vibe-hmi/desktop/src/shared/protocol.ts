@@ -69,6 +69,11 @@ export interface BackendEvents {
   'ai.tool': { name: string; args: Record<string, unknown>; status: 'running' | 'done' | 'error'; summary?: string }
   /** 协议层收发日志：TX / RX 是 HEX 帧，TIMEOUT / CRC / WARN 是诊断信息 */
   'log.line': { direction: 'tx' | 'rx'; label: string; content: string }
+  /**
+   * 串口日志自动保存写完（或写不进去）一个文件（2026-12-17）。ok 时带着文件的情况；不 ok 时 error 是原因。
+   * 只有自动保存会发这个事件（auto 恒为 true），"立即保存"的结果走方法的返回值
+   */
+  'serial_log.saved': { ok: boolean; auto: boolean; path?: string; name?: string; bytes?: number; lines?: number; error?: string }
   /** 耗时任务结束（后台用 start_job 发起的） */
   'job.done': { job_id: number; ok: boolean; result?: unknown; error?: string; tag: string }
 }
@@ -103,3 +108,67 @@ export interface ParamValue {
   value: number | SpecialValue | null
   error: string
 }
+
+/** 一个文件夹里有多少个文件、一共多少字节 */
+export interface FolderUsage {
+  files: number
+  bytes: number
+}
+
+/** 数据目录（config/ save/ history/ 所在的文件夹）里三样各有多少；没有的文件夹是 0 */
+export interface DataUsage {
+  config: FolderUsage
+  save: FolderUsage
+  history: FolderUsage
+}
+
+/** 主进程告诉界面的：数据目录现在在哪、能不能改（2026-12-17 用户定的"数据目录可选"） */
+export interface DataDirInfo {
+  /** 现在用的数据目录 */
+  current: string
+  /** 默认位置（没改过，或者上一次改到的位置找不到时先用着它） */
+  defaultDir: string
+  /** 能不能改：安装版能，便携版不能（数据跟着程序走） */
+  canChange: boolean
+  /** 上一次改到的位置现在找不到了（移动硬盘没接上之类）：这时先用着 defaultDir，页面上要提示 */
+  missing: string | null
+}
+
+/** 选的文件夹不能当数据目录用的原因。space 带着要复制多少、那个盘还剩多少（字节）；unknown 带着原话 */
+export type Refusal =
+  | { code: 'install' }
+  | { code: 'inside' }
+  | { code: 'readonly' }
+  | { code: 'missing' }
+  /** 目标里已经有一个叫这个名字的**文件**（config / save / history），和要放进去的文件夹重名 */
+  | { code: 'blocked'; name: string }
+  | { code: 'space'; need: number; free: number }
+  | { code: 'unknown'; message: string }
+
+/** 一个文件夹能不能当数据目录用（主进程核对，界面只负责把结果写出来） */
+export type TargetCheck =
+  | { ok: false; refusal: Refusal }
+  /** 选的就是现在用的位置：什么都不用做 */
+  | { ok: true; same: true }
+  /**
+   * hasData：这个文件夹里已经有上位机的数据（有 config 或 save）——这时不复制、不覆盖，直接改用那里的，
+   * usage 是它里面的三样各有多少；没有数据时 usage 是现在这个目录里的（将要复制过去的）
+   */
+  | { ok: true; same: false; hasData: boolean; usage: DataUsage }
+
+/** "更改"点下去：弹系统的文件夹对话框，用户选完顺手核对。取消时只有 canceled */
+export type DataDirPick = { canceled: true } | { canceled: false; target: string; check: TargetCheck }
+
+/** 复制进度（主进程 → 界面）。file 是正在复制的文件，相对数据目录（save/history.db） */
+export interface DataDirProgress {
+  file: string
+  /** 已经复制了多少字节、一共多少 */
+  done: number
+  total: number
+}
+
+/** 更改数据目录的结果：copied 为 true 是复制过去的，为 false 是目标里已经有数据、直接改用了 */
+export type DataDirMoveResult =
+  | { ok: true; from: string; to: string; copied: boolean }
+  | { ok: false; refusal: Refusal }
+  | { ok: false; error: string }

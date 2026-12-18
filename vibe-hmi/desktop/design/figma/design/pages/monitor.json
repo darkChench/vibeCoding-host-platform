@@ -2191,63 +2191,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -5364,63 +5394,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -8189,63 +8249,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -11690,63 +11780,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -14851,63 +14971,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -17632,63 +17782,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -18620,7 +18800,7 @@
   },
   {
    "name": "04_实时监控.通讯间隔",
-   "note": "\"通讯间隔\"的下拉(2026-12-16 用户提的:原来每一档时间范围绑着一个通讯间隔——选 1 小时就 10 秒读一轮;现在和时间范围各管各的):每 1 / 2 / 5 / 10 / 30 秒、每 1 / 5 / 15 分钟,默认每 1 秒,记在本机(不分设备)。采样中改了下一轮就生效,不动曲线;历史库照旧每轮存一条。下拉框下面放不下,组件库把它翻到了上面;八档全露出来,不用滚。",
+   "note": "\"通讯间隔\"的下拉(2026-12-16 用户提的:原来每一档时间范围绑着一个通讯间隔——选 1 小时就 10 秒读一轮;现在和时间范围各管各的):每 1 / 2 / 5 / 10 / 30 秒、每 1 / 5 / 15 分钟,默认每 1 秒,记在本机(不分设备)。采样中改了下一轮就生效,不动曲线;历史库照旧每轮存一条。下拉框前面写着\"通讯间隔\"(2026-12-17 用户提的:光一个\"每 1 秒\",别的用户不知道这个下拉框是什么;\"1 分钟\"同理,时间范围前面也加了名字,两个下拉框按文字收窄)。下拉框下面放不下,组件库把它翻到了上面;八档全露出来,不用滚。",
    "w": 1280,
    "h": 800,
    "layout": "none",
@@ -20805,63 +20985,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/primary",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/secondary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/primary",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/secondary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -21798,7 +22008,7 @@
      "fill": "color/surface",
      "stroke": "color/border",
      "radius": "radius/md",
-     "x": 815,
+     "x": 909,
      "y": 341,
      "children": [
       {
@@ -24161,63 +24371,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -27133,63 +27373,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -30341,63 +30611,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -33751,63 +34051,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -37094,63 +37424,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -39794,63 +40154,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -41891,63 +42281,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -43674,7 +44094,7 @@
   },
   {
    "name": "04_实时监控.缩放",
-   "note": "滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口,工具行多一个\"回到最新\"(双击图也回去)。所有图的横轴一起缩放、平移。画成滚到底的样子。",
+   "note": "滚轮放大、拖动之后:不再跟着最新,卡头右边写现在看的窗口、旁边是\"回到最新\"(2026-12-17 从工具行挪过来的;双击图也回去)。所有图的横轴一起缩放、平移。画成滚到底的样子。",
    "w": 1280,
    "h": 800,
    "layout": "none",
@@ -45684,6 +46104,33 @@
                      "name": "窗口",
                      "style": "caption",
                      "color": "color/primary"
+                    },
+                    {
+                     "layout": "horizontal",
+                     "name": "按钮/回到最新",
+                     "h": 22,
+                     "padding": [
+                      0,
+                      4
+                     ],
+                     "gap": 6,
+                     "crossAlign": "center",
+                     "children": [
+                      {
+                       "type": "icon",
+                       "name": "图标/skipForward",
+                       "svg": "<polygon points=\"5 4 15 12 5 20 5 4\"/><line x1=\"19\" x2=\"19\" y1=\"5\" y2=\"19\"/>",
+                       "size": 14,
+                       "color": "color/primary"
+                      },
+                      {
+                       "type": "text",
+                       "text": "回到最新",
+                       "style": "caption",
+                       "weight": "bold",
+                       "color": "color/primary"
+                      }
+                     ]
                     }
                    ]
                   }
@@ -45859,92 +46306,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
-                    },
-                    {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
-                    }
-                   ]
-                  },
-                  {
-                   "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
-                   "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
-                   "children": [
-                    {
-                     "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
-                    },
-                    {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
-                    }
-                   ]
-                  },
-                  {
-                   "layout": "horizontal",
-                   "name": "按钮/回到最新",
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
+                   "name": "时间范围组",
                    "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface/alt",
-                   "radius": "radius/sm",
                    "children": [
                     {
-                     "type": "icon",
-                     "name": "图标/skipForward",
-                     "svg": "<polygon points=\"5 4 15 12 5 20 5 4\"/><line x1=\"19\" x2=\"19\" y1=\"5\" y2=\"19\"/>",
-                     "size": 14,
-                     "color": "color/text/primary"
+                     "type": "text",
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
+                    }
+                   ]
+                  },
+                  {
+                   "layout": "horizontal",
+                   "name": "通讯间隔组",
+                   "gap": 6,
+                   "crossAlign": "center",
+                   "children": [
+                    {
                      "type": "text",
-                     "text": "回到最新",
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
                      "style": "caption",
-                     "weight": "bold",
-                     "color": "color/text/primary"
+                     "color": "color/text/secondary"
+                    },
+                    {
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
@@ -48977,63 +49425,93 @@
                   },
                   {
                    "layout": "horizontal",
-                   "name": "时间范围",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "时间范围组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "1 分钟",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "时间范围",
+                     "name": "标签/时间范围",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "时间范围",
+                     "w": 96,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "1 分钟",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },
                   {
                    "layout": "horizontal",
-                   "name": "通讯间隔",
-                   "w": 110,
-                   "h": 32,
-                   "padding": [
-                    0,
-                    12
-                   ],
-                   "gap": 8,
+                   "name": "通讯间隔组",
+                   "gap": 6,
                    "crossAlign": "center",
-                   "fill": "color/surface",
-                   "stroke": "color/border",
-                   "radius": "radius/sm",
                    "children": [
                     {
                      "type": "text",
-                     "text": "每 1 秒",
-                     "style": "body",
-                     "color": "color/text/primary",
-                     "grow": 1
+                     "text": "通讯间隔",
+                     "name": "标签/通讯间隔",
+                     "style": "caption",
+                     "color": "color/text/secondary"
                     },
                     {
-                     "type": "icon",
-                     "name": "图标/chevronDown",
-                     "svg": "<path d=\"m6 9 6 6 6-6\"/>",
-                     "size": 16,
-                     "color": "color/text/secondary"
+                     "layout": "horizontal",
+                     "name": "通讯间隔",
+                     "w": 110,
+                     "h": 32,
+                     "padding": [
+                      0,
+                      12
+                     ],
+                     "gap": 8,
+                     "crossAlign": "center",
+                     "fill": "color/surface",
+                     "stroke": "color/border",
+                     "radius": "radius/sm",
+                     "children": [
+                      {
+                       "type": "text",
+                       "text": "每 1 秒",
+                       "style": "body",
+                       "color": "color/text/primary",
+                       "grow": 1
+                      },
+                      {
+                       "type": "icon",
+                       "name": "图标/chevronDown",
+                       "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+                       "size": 16,
+                       "color": "color/text/secondary"
+                      }
+                     ]
                     }
                    ]
                   },

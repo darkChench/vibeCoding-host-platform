@@ -1,10 +1,11 @@
-/** 字节数写成给人看的大小："320 B"、"1.5 MB"、"24 MB" */
+/** 字节数写成给人看的大小："320 B"、"1.5 KB"、"24.0 MB"、"150 MB" */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   const units = ['KB', 'MB', 'GB', 'TB']
   let value = bytes / 1024
   let index = 0
-  while (value >= 1024 && index < units.length - 1) {
+  // 四舍五入以后满 1024 的也进上一档：差几十字节不到 1 兆的串口日志文件，写成"1024 KB"不好看（2026-12-17）
+  while (index < units.length - 1 && (value >= 1024 || (value >= 100 && Math.round(value) >= 1024))) {
     value /= 1024
     index += 1
   }

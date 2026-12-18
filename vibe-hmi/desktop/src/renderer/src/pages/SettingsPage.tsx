@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Form, InputNumber, Space, Typography } from 'antd'
 import { Dialog, showDialog } from '../components/Dialog'
-import { Clock, Download, Eraser, FolderOpen, Save } from '../components/icons'
+import { Clock, Download, Eraser, FolderOpen, Save, TriangleAlert } from '../components/icons'
 import { api } from '../api'
 import type { HistorySummary, StorageUsage } from '../api'
 import { InfoRow, PageHeader, StatusTag, type Tone } from '../components/ui'
@@ -11,8 +11,10 @@ import { errorText, on, showItem } from '../lib/hmi'
 import { useStore } from '../lib/store'
 import { appInfo } from '../state/appInfo'
 import { backendStatus } from '../state/backend'
+import { dataDir } from '../state/dataDir'
 import { refreshOverview } from '../state/overview'
 import { serialState } from '../state/serial'
+import { DataDirDialog } from './DataDirDialog'
 import { DeleteHistoryModal } from './DeleteHistoryModal'
 
 /**
@@ -23,7 +25,8 @@ import { DeleteHistoryModal } from './DeleteHistoryModal'
  *   一级  数据管理里的保留天数和它的"保存策略"——这是本页唯一的主操作
  *   二级  数据管理里的"按时间段清理"（旧界面没有的新功能：自己选一段时间，把里面的采样和报警删掉），
  *         维护操作里的三个按钮（打开数据目录、清理日志、导出诊断）
- *   三级  软件信息和各项占用，只看不动
+ *   三级  软件信息和各项占用，只看不动；"数据目录"一行最右边的"更改"是文字按钮（2026-12-17 用户定的：
+ *         安装版能把数据目录指到别处，做法见 DataDirDialog；便携版没有）
  * 旧界面里写死的几项（日志空间 128 / 512 MB、帧错误计数 1）和只弹提示的两个按钮，这里都换成真实的数据、真的做事。
  */
 
@@ -47,6 +50,8 @@ export function SettingsPage() {
   const { message, confirm } = useFeedback()
   const [retentionForm] = Form.useForm<RetentionForm>()
   const info = useStore(appInfo)
+  /** 数据目录现在在哪、能不能改（主进程说的） */
+  const location = useStore(dataDir)
   const status = useStore(backendStatus).status
   const serial = useStore(serialState)
   const [now, setNow] = useState(() => Date.now())
@@ -57,6 +62,8 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false)
   /** "按时间段清理"的对话框开没开 */
   const [rangeOpen, setRangeOpen] = useState(false)
+  /** "数据目录"的"更改"点了几次：每点一次让 DataDirDialog 去弹系统的文件夹对话框 */
+  const [pickRequest, setPickRequest] = useState(0)
   /** 本次运行里后台自动清理过没有、清了多少（启动 3 秒后会清一次；只在数据管理里显示） */
   const [autoPurged, setAutoPurged] = useState<{ samples: number; alarms: number } | null>(null)
   // 事件订阅的回调只建一次，里面要用最新的轻提示实例，所以放在 ref 里
@@ -255,6 +262,17 @@ export function SettingsPage() {
           }
         />
       )}
+      {/* 上一次改到的数据目录找不到了（移动硬盘没接上之类）：先用着默认位置，这里说一声（2026-12-17 用户定的） */}
+      {location?.missing && (
+        <Alert
+          type="warning"
+          showIcon
+          icon={<TriangleAlert size={16} />}
+          data-testid="data-dir-missing"
+          message={`上次用的数据目录找不到：${location.missing}`}
+          description="现在先用默认位置，这段时间记的数据也在默认位置。把盘接回来（或把文件夹恢复）后重新启动程序，就改回上次的目录。"
+        />
+      )}
       {/* 上面两张信息卡等高（2026-12-03 用户定的：矮的那张下面留白）；每行"名称  值"：名称 88 宽、次要色，行之间 12 */}
       <div className="grid grid-cols-2 gap-4">
         <Card
@@ -285,8 +303,22 @@ export function SettingsPage() {
             </InfoRow>
             <InfoRow labelWidth={88} label="数据目录" mono>
               {info ? (
-                <span title={info.root} className="truncate">
-                  {shortRoot}
+                // 路径占满剩下的宽度、太长就截断（鼠标停上去看全的），"更改"靠着这一行的最右边——
+                // 安装版才有，便携版的数据跟着程序走。按钮的样式（22 高、没有左右的内边距）在 styles.css 里
+                <span className="flex min-w-0 items-center gap-3">
+                  <span title={info.root} className="min-w-0 flex-1 truncate" data-testid="data-dir-current">
+                    {shortRoot}
+                  </span>
+                  {location?.canChange && (
+                    <Button
+                      type="link"
+                      className="info-row-link shrink-0"
+                      data-testid="data-dir-change"
+                      onClick={() => setPickRequest((value) => value + 1)}
+                    >
+                      更改
+                    </Button>
+                  )}
                 </span>
               ) : (
                 dash
@@ -424,6 +456,7 @@ export function SettingsPage() {
           await Promise.all([load(), refreshOverview()])
         }}
       />
+      <DataDirDialog pickRequest={pickRequest} />
     </div>
   )
 }

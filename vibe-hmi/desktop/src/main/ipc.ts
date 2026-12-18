@@ -8,17 +8,21 @@
  *
  * 通道名见 shared/ipc.ts；预加载脚本（preload/）在另一头用同样的名字。
  */
-import { BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
-import { writeFile } from 'node:fs/promises'
+import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { readFile, writeFile } from 'node:fs/promises'
 import { IPC } from '../shared/ipc'
 import type {
   BackendEvent,
   CallFailure,
   CallResult,
+  DataDirInfo,
+  DataDirMoveResult,
+  DataDirPick,
   FileFilter,
   SaveFileResult
 } from '../shared/protocol'
 import { BackendError, type Backend, type IncomingEvent } from './backend'
+import { RefusedError, relocate, type DataLocation } from './dataDir'
 import { SerialFramer } from './serialFramer'
 
 /** 事件攒这么多毫秒再整批发给界面 */
@@ -27,6 +31,18 @@ const EVENT_BATCH_MS = 33
 function toFailure(error: unknown): CallFailure {
   if (error instanceof BackendError) return { code: error.code, message: error.message }
   return { code: -32000, message: error instanceof Error ? error.message : String(error) }
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** "数据目录"这一摊要用的三样：现在放在哪、程序是不是正在退出、开发模式下"用户选了哪个文件夹"记在哪个文件里 */
+export interface DataDirHost {
+  location: DataLocation
+  isQuitting: () => boolean
+  /** 开发模式验证用：这个文件里写着路径，"更改"就不去弹系统的文件夹对话框（见 index.ts 文件开头） */
+  pickFile: string | null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -46,8 +62,18 @@ function isFilters(value: unknown): value is FileFilter[] {
   )
 }
 
-export function registerIpc(backend: Backend, contents: () => WebContents | null): void {
+export function registerIpc(
+  backend: Backend,
+  contents: () => WebContents | null,
+  dataDir: DataDirHost
+): void {
   const send = (channel: string, payload: unknown): void => contents()?.send(channel, payload)
+  /** 只接主框架发来的调用 */
+  const fromMainFrame = (event: IpcMainInvokeEvent): boolean => event.senderFrame === event.sender.mainFrame
+  const ownerWindow = (): BrowserWindow | null => {
+    const target = contents()
+    return target ? BrowserWindow.fromWebContents(target) : null
+  }
 
   // ===== 发给界面的事件：攒一批再发 =====
   const outgoing: BackendEvent[] = []
@@ -136,4 +162,57 @@ export function registerIpc(backend: Backend, contents: () => WebContents | null
 
   ipcMain.handle(IPC.getStatus, () => backend.statusInfo)
   ipcMain.handle(IPC.restart, () => backend.restart())
+
+  // ===== 数据目录（2026-12-17 用户定的"数据目录可选"，做法见 dataDir.ts） =====
+  ipcMain.handle(IPC.dataDir, (): DataDirInfo => dataDir.location.info())
+
+  // 界面拿不到文件夹对话框：由这里弹出来，顺手核对选中的文件夹能不能用
+  ipcMain.handle(IPC.dataDirPick, async (event): Promise<DataDirPick> => {
+    if (!fromMainFrame(event)) return { canceled: true }
+    let target: string | null = null
+    if (dataDir.pickFile) {
+      target = (await readFile(dataDir.pickFile, 'utf-8')).trim() || null
+    } else {
+      const options = {
+        title: '选择数据目录',
+        defaultPath: dataDir.location.current,
+        properties: ['openDirectory' as const, 'createDirectory' as const, 'dontAddToRecent' as const]
+      }
+      const owner = ownerWindow()
+      const chosen = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+      target = chosen.canceled ? null : (chosen.filePaths[0] ?? null)
+    }
+    if (!target) return { canceled: true }
+    try {
+      return { canceled: false, target, check: await dataDir.location.check(target) }
+    } catch (error) {
+      return { canceled: false, target, check: { ok: false, refusal: { code: 'unknown', message: errorText(error) } } }
+    }
+  })
+
+  // 一次只能搬一个；复制期间进度从 IPC.dataDirProgress 出去
+  let moving = false
+  ipcMain.handle(IPC.dataDirMove, async (event, target: unknown): Promise<DataDirMoveResult> => {
+    if (!fromMainFrame(event) || typeof target !== 'string') return { ok: false, error: '无效的调用' }
+    if (!dataDir.location.info().canChange) return { ok: false, error: '这一版不能更改数据目录' }
+    if (moving) return { ok: false, error: '正在更改数据目录，请等它做完' }
+    moving = true
+    try {
+      const result = await relocate(dataDir.location, {
+        stop: () => backend.stop(),
+        start: () => backend.start(),
+        // 后台起来之后报告的数据目录（app.info 的 root），搬完核对用
+        root: async () => (await backend.call<{ root: string }>('app.info')).root
+      }, target, {
+        isQuitting: dataDir.isQuitting,
+        onProgress: (progress) => send(IPC.dataDirProgress, progress)
+      })
+      return { ok: true, ...result }
+    } catch (error) {
+      if (error instanceof RefusedError) return { ok: false, refusal: error.refusal }
+      return { ok: false, error: errorText(error) }
+    } finally {
+      moving = false
+    }
+  })
 }

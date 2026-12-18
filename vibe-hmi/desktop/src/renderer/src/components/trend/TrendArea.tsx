@@ -11,7 +11,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { Button, Checkbox, Dropdown, Segmented, Select, Switch, theme } from 'antd'
 import type { MenuProps } from 'antd'
 import dayjs from 'dayjs'
-import { ChevronDown, Ellipsis, Eraser, Pause, Play, SkipForward } from '../icons'
+import { ChevronDown, Ellipsis, Eraser, Pause, Play } from '../icons'
 import { IconButton } from '../ui'
 import { useFeedback } from '../../lib/feedback'
 import { MAX_CURVES, useTrend, type TrendController, type TrendMode, type TrendSnapshot } from './TrendController'
@@ -250,30 +250,35 @@ export function TrendArea({
           <Switch aria-label="自动量程" checked={snap.autoRange} onChange={(on) => controller.setAutoRange(on)} />
           <span className="text-xs text-fg-secondary">自动量程</span>
         </span>
-        <Select
-          aria-label="时间范围"
-          className="trend-select"
-          style={{ width: 110 }}
-          value={range}
-          onChange={onChangeRange}
-          options={ranges.map((item, index) => ({ value: index, label: item.label }))}
-        />
+        {/* 两个下拉框前面写着名字（2026-12-17 用户提的：光一个"每 1 秒"，别的用户不知道这个下拉框是什么；"1 分钟"同理）。
+            灰色小字 + 下拉框，和上面"自动量程"一种写法。名字占了地方，所以"回到最新"挪到了卡头（MonitorPage.tsx）。
+            宽度按文字定（设计稿）：时间范围 96 放得下最长的"10 分钟"；通讯间隔要 110——最长的"每 15 分钟"有 64 宽，
+            104 时正好顶到右边的箭头（量过）。aria-label 留着，测试脚本按它找下拉框 */}
+        <span className="flex items-center gap-1.5">
+          <span className="text-xs text-fg-secondary">时间范围</span>
+          <Select
+            aria-label="时间范围"
+            className="trend-select"
+            style={{ width: 96 }}
+            value={range}
+            onChange={onChangeRange}
+            options={ranges.map((item, index) => ({ value: index, label: item.label }))}
+          />
+        </span>
         {/* 通讯间隔：多久读一轮设备。用户选的、记在本机，和时间范围各管各的（2026-12-16 之前它跟着时间范围走）。
             列表高度 = 八档 × 36（组件库每一档 36 高），八档全露出来、不用滚；原来写 272，最后一档被裁掉一半 */}
-        <Select
-          aria-label="通讯间隔"
-          className="trend-select"
-          style={{ width: 110 }}
-          listHeight={288}
-          value={interval}
-          onChange={onChangeInterval}
-          options={intervals.map((seconds) => ({ value: seconds, label: intervalLabel(seconds) }))}
-        />
-        {!snap.follow && (
-          <Button size="small" icon={<SkipForward />} onClick={() => controller.followLatest()} data-testid="trend-latest">
-            回到最新
-          </Button>
-        )}
+        <span className="flex items-center gap-1.5">
+          <span className="text-xs text-fg-secondary">通讯间隔</span>
+          <Select
+            aria-label="通讯间隔"
+            className="trend-select"
+            style={{ width: 110 }}
+            listHeight={288}
+            value={interval}
+            onChange={onChangeInterval}
+            options={intervals.map((seconds) => ({ value: seconds, label: intervalLabel(seconds) }))}
+          />
+        </span>
         <span className="min-w-2 flex-1" />
         {running ? (
           // 采样中"暂停"是红色的实心按钮
