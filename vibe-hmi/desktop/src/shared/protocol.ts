@@ -28,7 +28,7 @@ export interface BackendStatusInfo {
 
 /** 调用失败：code 是 rpc 错误码（负数，见 rpc.py），或传输层的原因 */
 export interface CallFailure {
-  code: number | 'not-running' | 'timeout' | 'write' | 'exited'
+  code: number | 'not-running' | 'timeout' | 'write' | 'exited' | 'too-large'
   message: string
 }
 
@@ -45,8 +45,8 @@ export type SaveFileResult = { canceled: true } | { canceled: false; path: strin
 
 /** 后台推给界面的事件（一行一条，字段名和后台保持一致） */
 export interface BackendEvents {
-  /** 串口连接状态变化：连上、断开；stats 是本次连接的收发统计 */
-  'serial.state': { connected: boolean; port: string; stats: SerialStats }
+  /** 串口连接状态变化：连上、断开；stats 是本次连接的收发统计，auto_send 是自动发送的现状 */
+  'serial.state': { connected: boolean; port: string; stats: SerialStats; auto_send: SerialAutoStatus }
   /**
    * 串口上收到的一帧：一段字节之后 50 毫秒内没有后续就算一帧。hex 是 "01 03 …"，
    * at 是这一帧第一段字节到达的时间（Unix 时间戳，毫秒）。
@@ -67,18 +67,51 @@ export interface BackendEvents {
    * summary 是交给模型看的文字，界面上原样显示
    */
   'ai.tool': { name: string; args: Record<string, unknown>; status: 'running' | 'done' | 'error'; summary?: string }
-  /** 协议层收发日志：TX / RX 是 HEX 帧，TIMEOUT / CRC / WARN 是诊断信息 */
-  'log.line': { direction: 'tx' | 'rx'; label: string; content: string }
+  /**
+   * 后台往串口页终端里送的一行：TX / RX 是 HEX 帧（协议层的、自动发送的），TIMEOUT / CRC / WARN 是诊断信息，
+   * INFO 是提示（自动发送开了、停了）
+   */
+  'log.line': { direction: 'tx' | 'rx' | 'info'; label: string; content: string }
   /**
    * 串口日志自动保存写完（或写不进去）一个文件（2026-12-17）。ok 时带着文件的情况；不 ok 时 error 是原因。
    * 只有自动保存会发这个事件（auto 恒为 true），"立即保存"的结果走方法的返回值
    */
   'serial_log.saved': { ok: boolean; auto: boolean; path?: string; name?: string; bytes?: number; lines?: number; error?: string }
+  /**
+   * 自动发送的现状（串口页发送栏的开关，2026-12-18）：打开、关掉、改间隔都是这一个事件。
+   * on 为 false 时 reason 是停下的原因（"" 是用户关的，"串口已断开""发送失败"是它自己停的）；
+   * 终端里的提示行不走这里，走 log.line（和 TX 在同一条流上，先后顺序才对）
+   */
+  'serial.auto': SerialAutoStatus & { reason: string }
   /** 耗时任务结束（后台用 start_job 发起的） */
   'job.done': { job_id: number; ok: boolean; result?: unknown; error?: string; tag: string }
 }
 
 export type BackendEventName = keyof BackendEvents
+
+/** 发送格式：文字怎么变成字节 */
+export type SendFormat = 'HEX' | 'ASCII'
+
+/** 发送历史里的一条，也是发送栏里一帧的样子：内容、按什么格式发、行结束符（无 / \r / \n / \r\n） */
+export interface SendHistoryItem {
+  text: string
+  fmt: SendFormat
+  ending: string
+}
+
+/** 自动发送的现状：开没开、间隔多少毫秒、正在发的那一帧 */
+export interface SerialAutoStatus {
+  on: boolean
+  interval_ms: number
+  frame: SendHistoryItem | null
+}
+
+/** 扩展指令里的一条：指令、按 HEX（true）还是 ASCII 发、备注（可不写；2026-12-18 加的） */
+export interface ExtCommandItem {
+  text: string
+  hex: boolean
+  note: string
+}
 
 /** 后台推来的一条事件。界面按 event 名取对应类型的 params */
 export interface BackendEvent {

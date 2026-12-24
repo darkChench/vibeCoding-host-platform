@@ -7,6 +7,8 @@
  * 这一层只管传输：后台推来的事件每读到一条就立刻交给监听者，并带上它到达的时刻。
  * 事件怎么攒批发给界面、串口字节怎么分成帧，是转发层（ipc.ts）的事。
  *
+ * 一条消息（一行）有上限：超了只留开头、整条丢掉，是哪一次调用的结果就让那次调用报错（见 lineReader.ts）。
+ *
  * 生命周期：
  * - start() 拉起进程，等到它能应答 app.ping 才算就绪
  * - 后台就绪之后意外退出 → 隔一小段时间自动重启，间隔逐次加长；连着崩 5 次就不再试，交给界面
@@ -15,8 +17,8 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { createInterface } from 'node:readline'
 import type { BackendEvent, BackendStatus, BackendStatusInfo, CallFailure } from '../shared/protocol'
+import { LineReader } from './lineReader'
 
 export interface BackendOptions {
   /** 后台的可执行文件，开发模式下是 vibe-hmi/.venv 里的 python */
@@ -32,9 +34,13 @@ export interface IncomingEvent extends BackendEvent {
 
 /** 后台调用失败。code：rpc 错误码（负数），或传输层的原因 */
 export class BackendError extends Error {
-  constructor(message: string, readonly code: CallFailure['code']) {
+  // 字段单独声明、不在构造函数的参数上写修饰符：这样 node --test 能直接引入这个文件（它只去掉类型、不做转换）
+  readonly code: CallFailure['code']
+
+  constructor(message: string, code: CallFailure['code']) {
     super(message)
     this.name = 'BackendError'
+    this.code = code
   }
 }
 
@@ -65,6 +71,14 @@ const RESTART_DELAYS_MS = [500, 1000, 2000, 4000, 8000]
 const STABLE_MS = 10_000
 /** 保留后台最近多少行错误输出 */
 const STDERR_LINES_KEPT = 200
+/**
+ * 后台的一条消息（一行）最多收这么多字符，超了只留开头、整条丢掉。
+ * 不设上限的话一行能攒到 V8 的字符串上限（约 5.37 亿个字符），主进程整个崩掉——2026-12-22 查历史数据时出过。
+ * 正常的消息都很小，最大的是历史页的曲线（几 MB）
+ */
+const MAX_LINE_CHARS = 64 * 1024 * 1024
+/** 超长的消息留下开头这么多字符：响应的开头有它的 id，靠它找到是哪一次调用 */
+const OVERFLOW_HEAD_CHARS = 4096
 
 type NodeProcessTimeout = ReturnType<typeof setTimeout>
 
@@ -90,14 +104,16 @@ export class Backend extends EventEmitter<BackendEmitter> {
   private stopping = true
   private queue: Promise<unknown> = Promise.resolve()
   private readonly stderrLines: string[] = []
+  private readonly resolve: () => BackendOptions | string
 
   /**
    * @param resolve 告诉后台怎么启动（可执行文件、参数、工作目录）。
    *   环境不对时返回一段给用户看的说明，状态记为 failed。
    *   每次启动都重新问一遍：用户照着说明修好环境后点"重试"就能直接生效
    */
-  constructor(private readonly resolve: () => BackendOptions | string) {
+  constructor(resolve: () => BackendOptions | string) {
     super()
+    this.resolve = resolve
   }
 
   get statusInfo(): BackendStatusInfo {
@@ -197,7 +213,15 @@ export class Backend extends EventEmitter<BackendEmitter> {
         if (this.stderrLines.length > STDERR_LINES_KEPT) this.stderrLines.shift()
       }
     })
-    createInterface({ input: child.stdout }).on('line', (line) => this.onLine(line))
+    // 不用 readline：它攒行没有上限，一条超长的消息就能把主进程撑死（2026-12-22）
+    const reader = new LineReader(
+      (line) => this.onLine(line),
+      (head) => this.onOverflow(head),
+      MAX_LINE_CHARS,
+      OVERFLOW_HEAD_CHARS
+    )
+    child.stdout.on('data', (chunk: Buffer) => reader.push(chunk))
+    child.stdout.on('end', () => reader.end())
 
     try {
       await this.call('app.ping', {}, START_TIMEOUT_MS)
@@ -298,6 +322,20 @@ export class Backend extends EventEmitter<BackendEmitter> {
     const error = message.error as CallFailure | undefined
     if (error) pending.reject(new BackendError(error.message, error.code))
     else pending.resolve(message.result)
+  }
+
+  /** 后台的一条消息超过了上限：开头里有它的 id，让那一次调用报错，别让它干等到超时；是事件的话只记一条日志 */
+  private onOverflow(head: string): void {
+    const what = `后台返回的一条消息超过 ${MAX_LINE_CHARS / 1048576} MB，已丢弃`
+    const id = Number(/"id"\s*:\s*(\d+)/.exec(head)?.[1])
+    const pending = Number.isSafeInteger(id) ? this.pending.get(id) : undefined
+    if (!pending) {
+      console.warn(`[backend] ${what}：${head.slice(0, 200)}`)
+      return
+    }
+    clearTimeout(pending.timer)
+    this.pending.delete(id)
+    pending.reject(new BackendError(`${what}（${pending.method} 的结果）`, 'too-large'))
   }
 
   private set(status: BackendStatus, message?: string): void {

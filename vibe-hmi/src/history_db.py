@@ -12,6 +12,7 @@
 import sqlite3
 import os
 from datetime import datetime, timedelta
+from operator import itemgetter
 from typing import Optional
 
 from . import paths
@@ -117,7 +118,9 @@ def insert_sample(device_id: str, param_name: str, value: float, ts: Optional[st
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
     # 无效值转 NULL
     store_value = None
-    if value is not None:
+    if isinstance(value, str):
+        store_value = value or None     # 字节串参数的读数是文字（HEX），照存（2026-12-21 用户定的）
+    elif value is not None:
         try:
             fval = float(value)
             if not (math.isnan(fval) or math.isinf(fval)):
@@ -147,7 +150,9 @@ def insert_batch(device_id: str, data: dict[str, float], ts: Optional[str] = Non
     items = []
     for name, val in data.items():
         store_value = None
-        if val is not None:
+        if isinstance(val, str):
+            store_value = val or None     # 字节串参数的读数是文字（HEX），照存（2026-12-21 用户定的）
+        elif val is not None:
             try:
                 fval = float(val)
                 if not (math.isnan(fval) or math.isinf(fval)):
@@ -200,6 +205,178 @@ def query(
         return [{"param_name": r["param_name"], "timestamp": r["timestamp"], "value": r["value"]} for r in rows]
     finally:
         conn.close()
+
+
+# 画历史曲线时每个参数最多给这么多点：曲线卡约 950 像素宽，一个像素 4 个点足够看出形状
+CURVE_MAX_POINTS = 4000
+
+# 读历史库时一条查询最多取这么多行。取完一块读锁就放开了：库不是 WAL 模式，一条查询读着的时候别人提交不了，
+# 不分块的话查"近7天"（两千多万条）的整段时间里采样都写不进库
+READ_CHUNK_ROWS = 50_000
+
+
+def _samples_where(device_id, param_names, start_time=None, end_time=None) -> tuple[str, list]:
+    """查 samples 的条件（不带 WHERE）：这台设备、这几个参数、这段时间"""
+    where = "device_id = ?"
+    args = [device_id]
+    if param_names:
+        where += f" AND param_name IN ({','.join('?' * len(param_names))})"
+        args += list(param_names)
+    if start_time:
+        where += " AND timestamp >= ?"
+        args.append(start_time)
+    if end_time:
+        where += " AND timestamp <= ?"
+        args.append(end_time)
+    return where, args
+
+
+def _to_millis(timestamp: str) -> Optional[int]:
+    """库里的时刻（"YYYY-MM-DD HH:MM:SS.mmm"，本地时间）→ 毫秒；认不出的返回 None。
+    手拆而不用 strptime：一次查询要转十几万个（40 多条曲线各 4000 个点）"""
+    try:
+        date, clock = timestamp.strip().replace("T", " ", 1).split(" ", 1)
+        year, month, day = (int(part) for part in date.split("-"))
+        parts = clock.split(":")
+        base = datetime(year, month, day, int(parts[0]), int(parts[1])).timestamp()
+    except (ValueError, IndexError, AttributeError):
+        return None
+    second = float(parts[2]) if len(parts) > 2 else 0.0
+    return int(round((base + second) * 1000))
+
+
+def _append(times: list, values: list, timestamp: str, value):
+    millis = _to_millis(timestamp)
+    if millis is not None:
+        times.append(millis)
+        values.append(value)
+
+
+_BY_VALUE = itemgetter(1)
+_BY_TIME = itemgetter(0)
+
+
+def _keep(times: list, values: list, bucket: list):
+    """一个桶（按先后排好的一小段 (时刻, 值)）里留首、尾、最小、最大和头尾两个断点（值无效的点），按先后放进去。
+    值是文字的（字节串参数）不留"""
+    valid = [row for row in bucket if row[1] is not None]
+    if valid and isinstance(valid[0][1], str):
+        return
+    chosen = [row for row in (bucket[0], bucket[-1]) if not isinstance(row[1], str)]
+    if valid:
+        # 整桶取出来再用 C 实现的 min / max 挑，比一行一行地比快
+        chosen += [min(valid, key=_BY_VALUE), max(valid, key=_BY_VALUE)]
+        if len(valid) != len(bucket):
+            gaps = [row for row in bucket if row[1] is None]
+            chosen += [gaps[0], gaps[-1]]
+    for row in sorted(set(chosen), key=_BY_TIME):
+        _append(times, values, row[0], row[1])
+
+
+def iter_time_chunks(device_id, param_names=None, start_time=None, end_time=None):
+    """把一台设备（可限参数、限一段时间）的采样按时刻先后一块一块地给：每块是一张表，行是 (参数名, 时刻, 值, 库里的序号)。
+
+    只过一遍库：走时刻的索引，读出来就是按时刻排好的，不用再排、也不用把各参数归并。每个参数各查一次不行——
+    一个参数的采样在文件里隔几十行才有一条，同一批页要读几十遍（2026-12-23 实测 756 万条：41 秒 → 22 秒）。
+    分块是为了放开读锁（见 READ_CHUNK_ROWS）；下一块从上一块最后一条的后面接着取，不重不漏。
+    """
+    names = list(dict.fromkeys(param_names or []))
+    where, args = "device_id = ?", [device_id]
+    if end_time:
+        where += " AND timestamp <= ?"
+        args.append(end_time)
+    if names:
+        where += f" AND param_name IN ({','.join('?' * len(names))})"
+        args += names
+    conn = _get_conn()
+    try:
+        cursor = conn.cursor()
+        cursor.row_factory = None  # 普通的元组，比 sqlite3.Row 快
+        after = ()
+        lower = start_time  # 这一块从哪个时刻起取
+        while True:
+            sql = f"SELECT param_name, timestamp, value, id FROM samples INDEXED BY idx_samples_timestamp WHERE {where}"
+            params = list(args)
+            if lower:
+                sql += " AND timestamp >= ?"
+                params.append(lower)
+            if after:
+                # 时间下限跟着上一块走、再比 (时刻, 序号)：只写这一条的话 SQLite 从整段的开始往后扫、不直接跳过来，
+                # 块数越多越慢（2026-12-23 实测 37 块慢一半、152 块慢两倍）；只把时间下限挪过来又会漏掉同一时刻的后几条
+                sql += " AND (timestamp, id) > (?, ?)"
+                params += after
+            cursor.execute(sql + " ORDER BY timestamp, id LIMIT ?", [*params, READ_CHUNK_ROWS])
+            chunk = cursor.fetchall()
+            if not chunk:
+                return
+            yield chunk
+            after = (chunk[-1][1], chunk[-1][3])
+            lower = after[0]
+    finally:
+        # 用的人中途不要了（出错、任务被丢掉）也会走到这里：连接不能一直开着
+        conn.close()
+
+
+def query_series(device_id, param_names, start_time=None, end_time=None,
+                 max_points=CURVE_MAX_POINTS) -> dict:
+    """给历史页画曲线用（方法 history.query）：每个参数两条并列的数组 times（毫秒）和 values，点数不超过 max_points。
+
+    返回 {"count": 这段时间里符合条件的采样条数（抽样之前的）, "sampled": 有没有抽样, "max_points": max_points,
+    "series": [{"name", "times", "values"}]}。series 照 param_names 的顺序，一条数据都没有的参数不出现；
+    值是文字的（字节串参数）不进曲线，只算进 count；NULL（采到了但值无效）照给，曲线在这一下断开。
+
+    点数超过上限时按先后分桶，每桶留首、尾、最小、最大和头尾两个断点（值无效的点，曲线在那里断开）：
+    尖峰丢不了，断点不会错位，一整段都无效的也只多留两个点。
+    2026-12-23 之前是一条采样一个对象、有多少给多少：长期运行的机器上查"近7天"是两千多万条、2 GB，把上位机撑死过。
+    """
+    names = list(dict.fromkeys(param_names))  # 选重的参数只算一次
+    conn = _get_conn()
+    try:
+        cursor = conn.cursor()
+        counts = {}
+        for name in names:
+            where, args = _samples_where(device_id, [name], start_time, end_time)
+            counts[name] = cursor.execute(f"SELECT COUNT(*) FROM samples WHERE {where}", args).fetchone()[0]
+    finally:
+        conn.close()
+    curves = {}
+    for name in names:
+        if counts[name]:
+            # 每一桶几条；0 = 点数没超、不用抽样。桶数最多 max_points // 6，每桶最多留 6 个点
+            size = 0 if counts[name] <= max_points else -(-counts[name] // max(1, max_points // 6))
+            curves[name] = {"size": size, "pending": [], "times": [], "values": []}
+    for chunk in iter_time_chunks(device_id, names, start_time, end_time):
+        for name, timestamp, value, _ in chunk:
+            state = curves.get(name)
+            if state is None or isinstance(value, str):
+                continue
+            if state["size"]:
+                pending = state["pending"]
+                pending.append((timestamp, value))
+                if len(pending) == state["size"]:
+                    _keep(state["times"], state["values"], pending)
+                    pending.clear()
+            else:
+                _append(state["times"], state["values"], timestamp, value)
+    for state in curves.values():
+        if state["pending"]:
+            _keep(state["times"], state["values"], state["pending"])
+    return {"count": sum(counts.values()), "sampled": any(state["size"] for state in curves.values()),
+            "max_points": max_points,
+            "series": [{"name": name, "times": state["times"], "values": state["values"]}
+                       for name, state in curves.items()]}
+
+
+def names_with_data(device_id, param_names, start_time=None, end_time=None) -> list[str]:
+    """这些参数里在这段时间有采样的，照原来的顺序（导出 CSV 时决定哪几列出列）"""
+    where, args = _samples_where(device_id, param_names, start_time, end_time)
+    conn = _get_conn()
+    try:
+        found = {row[0] for row in conn.execute(
+            f"SELECT DISTINCT param_name FROM samples WHERE {where}", args)}
+    finally:
+        conn.close()
+    return [name for name in param_names if name in found]
 
 
 def get_param_names(device_id: Optional[str] = None) -> list[str]:

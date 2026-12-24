@@ -18,6 +18,7 @@ export interface HmiApi {
   getStatus(): Promise<BackendStatusInfo>
   restart(): Promise<void>
   saveFile(options: { name: string; content: string; title?: string; filters?: FileFilter[] }): Promise<CallResult<SaveFileResult>>
+  pickSavePath(options: { name: string; title?: string; filters?: FileFilter[] }): Promise<CallResult<SaveFileResult>>
   showItem(path: string): Promise<boolean>
   dataDir(): Promise<DataDirInfo>
   pickDataDir(): Promise<DataDirPick>

@@ -14,6 +14,8 @@ export const IPC = {
   restart: 'hmi:restart',
   /** 渲染进程 → 主进程：弹"另存为"对话框，把一段文字存成文件（导出用）→ CallResult<SaveFileResult> */
   saveFile: 'hmi:save-file',
+  /** 渲染进程 → 主进程：只弹"另存为"、把选好的路径交给界面（文件由后台直接写，比如历史数据的 CSV）→ CallResult<SaveFileResult> */
+  pickSavePath: 'hmi:pick-save-path',
   /** 渲染进程 → 主进程：在资源管理器里显示某个文件（导出成功之后"打开所在位置"） */
   showItem: 'hmi:show-item',
   /** 渲染进程 → 主进程：数据目录现在在哪、能不能改 → DataDirInfo */

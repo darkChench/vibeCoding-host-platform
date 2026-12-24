@@ -24,16 +24,21 @@ class PageMeta:
             self.tag_type = "default"
 
 
-# 10 个页面的注册顺序 = tabs 顺序
+# 页面的注册顺序 = tabs 顺序（2026-12-22 起和新界面一样 15 项）
 PAGES: list[PageMeta] = [
     # === 设备 ===
     PageMeta("overview",    "设备总览", "dashboard",  "设备", "1", "ok"),
     PageMeta("deviceManage","设备管理", "server",     "设备", "1 台", "ok"),
     PageMeta("serial",      "串口连接", "connection", "设备", "COM3", "ok"),
     PageMeta("monitor",     "实时监控", "activity",   "设备", "4 点", "ok"),
+    # 设备读写排在实时监控下面（2026-12-22 上午用户定的）；设备寄存器、分类管理在最后。这三页只有 Electron 新界面做了，
+    # 旧界面里是占位
+    PageMeta("devRw",      "设备读写", "sliders",    "设备", ""),
     PageMeta("statusPolicy","状态策略", "shield",     "设备", "10 min"),
     PageMeta("params",      "参数配置", "sliders",    "设备", "已同步", "ok"),
     PageMeta("gwConfig",    "国网配置", "zap",        "设备", "未读取", "warn"),
+    PageMeta("devRegs",    "设备寄存器", "cpu",       "设备", ""),
+    PageMeta("regCats",    "分类管理", "dashboard",  "设备", ""),
     # === 数据 ===
     PageMeta("alarms",      "报警记录", "bell",       "数据", "1", "warn"),
     PageMeta("history",     "历史数据", "clock",      "数据", "CSV"),

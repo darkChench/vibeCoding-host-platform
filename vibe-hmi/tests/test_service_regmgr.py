@@ -19,7 +19,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from src import history_db, paths, store as store_module
-from src.service import api, regmgr, rpc
+from fake_bus import FakeBus
+from src.serial import serial_manager as sm_module
+from src.service import api, devregs, regcats, regmgr, rpc
 
 SERVER = "http://192.0.2.10:8080"
 USER = "zhang"
@@ -49,16 +51,17 @@ def _page(items, query):
 
 def _register(id, varName, address, type, access="ro", **fields):
     return dict({"id": id, "varName": varName, "name": "", "address": address, "type": type, "len": 1,
-                 "access": access, "unitSymbol": "/", "note": "", "active": True}, **fields)
+                 "access": access, "unitSymbol": "/", "note": "", "active": True, "cat1": "", "cat2": ""}, **fields)
 
 
 PRODUCT_REGISTERS = [
     _register(11, "oil_temp", 100, "float", name="油温", len=2, unitSymbol="℃", note="  精度 0.1 "),
     _register(12, "load_rate", 102, "uint16_t"),                                              # 没有中文名、单位是 "/"
-    _register(13, "set_point", 104, "int16_t", access="rw", name="设定值", unitSymbol=" kV "),
+    _register(13, "set_point", 104, "int16_t", access="rw", name="设定值", unitSymbol=" kV ",
+              cat1="参数设置", cat2="保护定值"),
     _register(14, "big_count", 106, "int32_t", name="大计数", len=2, unitSymbol=""),
     _register(15, "serial_no", 108, "uint32_t", name="序列号", len=2),
-    _register(16, "device_name", 110, "char", name="设备名", len=16),
+    _register(16, "device_name", 110, "char", name="设备名", len=16, cat1="表计信息", cat2="标识"),
     _register(17, "raw_bytes", 120, "uint8", access="rw", name="原始字节", len=8),
     _register(18, "GWRmtAlmMask（reserved1）", 130, "uint16_t", name="告警掩码"),
     _register(19, "temperature", 200, "float", name="温度"),                                 # 这台设备上已经有 temperature
@@ -83,6 +86,13 @@ class FakeSystem:
             {"id": 3, "name": "空产品", "model": "E-1", "active": True},
         ]
         self.registers = {1: [dict(row) for row in PRODUCT_REGISTERS], 3: []}
+        # 那边的分类树（GET /api/categories 回的是一个数组）：全局的、两级
+        self.categories = [
+            {"id": 1, "name": "表计信息", "parentId": None, "usedCount": 3, "children": [
+                {"id": 11, "name": "通信参数", "parentId": 1, "usedCount": 2, "children": []}]},
+            {"id": 2, "name": "运行数据", "parentId": None, "usedCount": 9, "children": [
+                {"id": 21, "name": "温度", "parentId": 2, "usedCount": 1, "children": []}]},
+        ]
         self.calls = []
         self.sessions = {}
         self.offline = False       # 连不上
@@ -125,6 +135,8 @@ class FakeSystem:
             rows = [dict(p, summary={"total": sum(1 for r in self.registers.get(p["id"], []) if r["active"])})
                     for p in sorted(self.products, key=lambda p: p["id"])]
             return 200, _page(rows, query), None
+        if method == "get" and path == "/api/categories":
+            return 200, self.categories, None
         if method == "get" and path == "/api/registers":
             product = int(query.get("productId", "0"))
             if not any(p["id"] == product for p in self.products):
@@ -240,9 +252,19 @@ class TestMapping:
         param = regmgr.to_param(_register(1, "x", 4096, kind))
         assert param["type"] == expected and param["decimals"] == decimals and param["address"] == "4096"
 
-    @pytest.mark.parametrize("kind", ["char", "uint8", "double", "", None])
+    @pytest.mark.parametrize("kind", ["double", "", None])
     def test_other_types_have_no_param(self, kind):
         assert regmgr.to_param(_register(1, "x", 1, kind)) is None
+
+    def test_string_and_byte_array_import_as_bytes(self):
+        """char / uint8（字符串、字节数组）2026-12-21 起导成 bytes 参数：长度带过来（没标默认 6）、
+        权限没标的默认读写、标了 ro 的仍只读，归成采样参数（轮询才读得到、也进历史）"""
+        param = regmgr.to_param(_register(16, "device_name", 110, "char", name="设备名", len=16))   # 标了 ro：只读
+        assert param["type"] == "bytes" and param["len"] == 16 and param["access"] == "只读"
+        assert param["category"] == "采样参数"
+        param = regmgr.to_param(_register(1, "a", 5, "uint8", access=None, len=None))   # 没标权限：默认读写；长度没标：默认 6
+        assert param["type"] == "bytes" and param["len"] == 6 and param["access"] == "读写"
+        assert regmgr.problem(_register(1, "a", 5, "char"), regmgr.to_param(_register(1, "a", 5, "char")), []) is None
 
     def test_the_whole_param_looks_like_a_stored_one(self):
         param = regmgr.to_param(_register(1, "oil_temp", 100, "float", name="油温", unitSymbol="℃", note="  精度 0.1 "))
@@ -288,11 +310,6 @@ def _stored_keys():
 
 class TestProblems:
     EXISTING = [{"name": "temperature", "address": "0x0000"}, {"name": "pressure", "address": "0x0002"}]
-
-    def test_string_and_byte_array(self):
-        for kind in ("char", "uint8"):
-            reason = regmgr.problem(_register(1, "a", 5, kind), None, [])
-            assert reason == "字符串或字节数组，上位机不支持"
 
     def test_var_name_that_cannot_be_a_param_name(self):
         register = _register(1, "GWRmtAlmMask（reserved1）", 130, "uint16_t")
@@ -436,9 +453,9 @@ class TestClient:
         items = regmgr.list_items(PRODUCT_REGISTERS, api.store._cur_params("dev-001"))
         by_name = {item["register"]["varName"]: item for item in items}
         assert set(by_name["oil_temp"]["register"]) == set(regmgr.REGISTER_FIELDS)
-        assert by_name["device_name"]["param"] is None
+        assert by_name["device_name"]["param"]["type"] == "bytes" and by_name["device_name"]["param"]["len"] == 16
         assert by_name["oil_temp"]["problem"] is None
-        assert by_name["device_name"]["problem"] == "字符串或字节数组，上位机不支持"
+        assert by_name["device_name"]["problem"] is None
         assert by_name["GWRmtAlmMask（reserved1）"]["problem"] == "变量名不能当参数名"
         assert by_name["backup_pressure"]["problem"] == "地址已被参数「pressure」占用"
         assert by_name["temperature"]["problem"] == "参数名已存在"
@@ -573,10 +590,11 @@ class TestJobs:
         assert [item["register"]["id"] for item in items] == [20, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 19]
         first = items[1]
         assert first["register"] == {"id": 11, "varName": "oil_temp", "name": "油温", "address": 100, "type": "float",
-                                     "len": 2, "access": "ro", "unitSymbol": "℃", "note": "  精度 0.1 ", "active": True}
+                                     "len": 2, "access": "ro", "unitSymbol": "℃", "note": "  精度 0.1 ", "active": True,
+                                     "cat1": "", "cat2": ""}  # 一级、二级分类的名字（2026-12-22 起清单里带着）
         assert first["param"]["type"] == "float32" and first["param"]["decimals"] == 4 and first["problem"] is None
         assert _problem(env, "load_rate") is None
-        assert _problem(env, "device_name") == "字符串或字节数组，上位机不支持"
+        assert _problem(env, "device_name") is None
         assert _problem(env, "GWRmtAlmMask（reserved1）") == "变量名不能当参数名"
         assert _problem(env, "backup_pressure") == "地址已被参数「pressure」占用"
         assert _problem(env, "temperature") == "参数名已存在"
@@ -585,9 +603,8 @@ class TestJobs:
         _save_settings(env)
         _call(env, "device.add", name="二号", slave_id=2)
         items = _job(env, "regmgr.registers", device_id="dev-002", product_id="1")["items"]
-        # 二号设备一条参数都没有：在 dev-001 上撞了名字和地址的两条，在这里都能导入
-        assert [item["problem"] for item in items] == [None] * 6 + ["字符串或字节数组，上位机不支持"] * 2 + \
-            ["变量名不能当参数名"] + [None] * 3
+        # 二号设备一条参数都没有：只有变量名不合法的那一条导不了
+        assert [item["problem"] for item in items] == [None] * 8 + ["变量名不能当参数名"] + [None] * 3
 
     def test_registers_bad_params(self, env):
         _save_settings(env)
@@ -608,8 +625,8 @@ class TestJobs:
         assert saved[0] == store_module.DEFAULT_PARAMS[0]  # 原来的一条没动
         assert saved[4] == {
             "name": "oil_temp", "display": "油温", "address": "100", "category": "采样参数", "type": "float32",
-            "access": "只读", "curve": "否", "status": "否", "unit": "℃", "decimals": 4, "min": "", "max": "",
-            "desc": "精度 0.1",
+            "access": "只读", "curve": "否", "status": "否", "button": "否", "devrw": "否",  # 后两项 2026-12-22 加的
+            "unit": "℃", "decimals": 4, "min": "", "max": "", "desc": "精度 0.1",
         }
         assert saved[5]["display"] == "load_rate" and saved[5]["unit"] == "无" and saved[5]["decimals"] == 0
         assert saved[6]["category"] == "配置参数" and saved[6]["access"] == "读写" and saved[6]["unit"] == "kV"
@@ -639,15 +656,14 @@ class TestJobs:
         _save_settings(env)
         ids = [11, 16, 18, 19, 20, 999, "12"]
         result = _job(env, "regmgr.import", device_id="dev-001", product_id="1", register_ids=ids)
-        assert result["added"] == ["oil_temp", "load_rate"]
+        assert result["added"] == ["oil_temp", "load_rate", "device_name"]
         assert result["skipped"] == [
             {"name": "backup_pressure", "reason": "地址已被参数「pressure」占用"},
-            {"name": "device_name", "reason": "字符串或字节数组，上位机不支持"},
             {"name": "GWRmtAlmMask（reserved1）", "reason": "变量名不能当参数名"},
             {"name": "temperature", "reason": "参数名已存在"},
             {"name": "999", "reason": "这条寄存器在系统里已经不存在，或者被停用了"},
         ]
-        assert [p["name"] for p in env.read("params.json")["dev-001"][4:]] == ["oil_temp", "load_rate"]
+        assert [p["name"] for p in env.read("params.json")["dev-001"][4:]] == ["oil_temp", "load_rate", "device_name"]
 
     def test_import_skips_an_address_taken_after_the_list_was_shown(self, env):
         _save_settings(env)
@@ -732,3 +748,175 @@ class TestJobs:
         assert PASSWORD not in written
         captured = capsys.readouterr()
         assert PASSWORD not in captured.out + captured.err  # 连不上时记到标准错误的也不带它
+
+
+# ===== 设备寄存器页（2026-12-22 实现的） =====
+
+def _with_model(env, model_id="1", model_name="变压器 A"):
+    _save_settings(env)
+    _call(env, "device.set_model", device_id="dev-001", model_id=model_id, model_name=model_name)
+
+
+def _load_after_restart(method, **params):
+    """重新建一套方法表（相当于重启之后）调一个方法：里面按数据目录建的几样从文件里重新读"""
+    server = rpc.RpcServer(out=Sink())
+    try:
+        return api.build_methods(server)[method](params)
+    finally:
+        server.on_shutdown()
+
+
+class TestDevRegs:
+    def test_load_needs_a_model_and_reads_the_local_copy(self, env):
+        assert _call(env, "devregs.load", device_id="dev-001") == {
+            "device_id": "dev-001", "model": {"id": "", "name": ""}, "fetched_at": None, "registers": [], "categories": []}
+        _save_settings(env)
+        assert "还没有选型号" in str(_error(env, "devregs.refresh", device_id="dev-001"))
+        _call(env, "device.set_model", device_id="dev-001", model_id="1", model_name="变压器 A")
+        assert _call(env, "devregs.load", device_id="dev-001")["model"] == {"id": "1", "name": "变压器 A"}
+        assert "设备不存在" in str(_error(env, "devregs.load", device_id="nope"))
+
+        view = _job(env, "devregs.refresh", device_id="dev-001")
+        assert view["model"] == {"id": "1", "name": "变压器 A"} and view["fetched_at"] > 0
+        assert [r["id"] for r in view["registers"]] == [20, 11, 12, 13, 14, 15, 16, 17, 18, 21, 22, 19]  # 那边按地址排的
+        assert set(view["registers"][1]) == set(regmgr.REGISTER_FIELDS)  # 每条只留用得上的字段
+        # 一级分类按第一次出现的次序，没标分类的（未分类）放最后
+        assert view["categories"] == [{"name": "参数设置", "count": 1}, {"name": "表计信息", "count": 1},
+                                      {"name": "", "count": 10}]
+        # 二级分类分组：组里的寄存器照清单的次序
+        assert [(g["name"], [r["varName"] for r in g["items"]]) for g in devregs.groups(view["registers"], "参数设置")] == [
+            ("保护定值", ["set_point"])]
+        assert devregs.groups(view["registers"], "没有的") == []
+
+        # 不连那边也看得见；重启之后清单从文件里回来
+        env.system.offline = True
+        loaded = _call(env, "devregs.load", device_id="dev-001")
+        assert loaded["registers"] == view["registers"] and loaded["fetched_at"] == view["fetched_at"]
+        assert _call(env, "devregs.products")["products"] == [
+            {"id": "1", "name": "变压器 A", "model": "TX-100", "fetched_at": view["fetched_at"], "total": 12}]
+        assert _load_after_restart("devregs.load", device_id="dev-001")["registers"] == view["registers"]
+
+    def test_refresh_fails_when_the_model_is_gone_over_there(self, env):
+        _with_model(env, model_id="99", model_name="没了的")
+        event = _wait_job(env, _call(env, "devregs.refresh", device_id="dev-001")["job_id"])
+        assert event["ok"] is False and "没有这个型号" in event["error"]
+        assert _call(env, "devregs.load", device_id="dev-001")["registers"] == []
+
+    def test_read_needs_the_port_and_a_local_copy(self, env, monkeypatch):
+        _with_model(env)
+        assert "还没有寄存器清单" in str(_error(env, "devregs.read", device_id="dev-001"))
+        _job(env, "devregs.refresh", device_id="dev-001")
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
+        assert "串口未连接" in str(_error(env, "devregs.read", device_id="dev-001"))
+
+    def test_read_and_write_through_the_serial_port(self, env, monkeypatch):
+        _with_model(env)
+        _job(env, "devregs.refresh", device_id="dev-001")
+        bus = FakeBus({100: 0x4120, 101: 0x0000, 102: 55, 104: 0xFFFB, 110: 0x4142})
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", True)
+        monkeypatch.setattr(sm_module.serial_manager, "transact", bus.transact)
+        values = _job(env, "devregs.read", device_id="dev-001")["values"]
+        assert set(values) == {str(register["id"]) for register in PRODUCT_REGISTERS if register["active"]}
+        assert values["11"] == {"ok": True, "value": 10.0, "error": ""}  # oil_temp：float32、地址 100
+        assert values["12"]["value"] == 55 and values["13"]["value"] == -5
+        assert values["16"]["value"].startswith("41 42 00 00")  # 字节串：HEX 为主
+        assert all(info["ok"] for info in values.values())
+        # 只读某几条（界面上是一个二级分组里的）
+        assert set(_job(env, "devregs.read", device_id="dev-001", ids=[13])["values"]) == {"13"}
+
+        # 写：只读的不能写；set_point 是 int16、读写
+        assert bus.writes == []
+        assert "只读" in str(_error(env, "devregs.write", device_id="dev-001", id=11, value=1))
+        assert _error(env, "devregs.write", device_id="dev-001", id=13, value="1.5").code == rpc.INVALID_PARAMS
+        assert _error(env, "devregs.write", device_id="dev-001", id=13, value="-40000").code == rpc.INVALID_PARAMS
+        assert _error(env, "devregs.write", device_id="dev-001", id=999, value=1).code == rpc.INVALID_PARAMS
+        assert bus.writes == []
+        assert _call(env, "devregs.write", device_id="dev-001", id=13, value="-8") == {"ok": True, "value": -8.0, "read_error": ""}
+        assert bus.registers[104] == 0xFFF8
+        # raw_bytes：字节串、读写、8 个字节——长度不够不让写
+        assert "长度" in str(_error(env, "devregs.write", device_id="dev-001", id=17, value="C1C4"))
+        assert _call(env, "devregs.write", device_id="dev-001", id=17, value="C1 C4 08 20 00 00 00 00")["ok"] is True
+        assert bus.registers[120] == 0xC1C4
+
+
+# ===== 分类管理页（2026-12-22 实现的） =====
+
+def _tree(env):
+    return [(node["name"], [child["name"] for child in node["children"]], node["used"])
+            for node in _call(env, "regcats.list")["tree"]]
+
+
+class TestRegCats:
+    def test_create_rename_delete(self, env):
+        assert _call(env, "regcats.list") == {"tree": []}
+        first = _call(env, "regcats.create", name=" 表计信息 ")["item"]
+        second = _call(env, "regcats.create", name="通信参数", parent_id=first["id"])["item"]
+        assert first["parent"] == "" and second["parent"] == first["id"] and second["id"] != first["id"]
+        assert _tree(env) == [("表计信息", ["通信参数"], 0)]
+        # 同一个一级分类下名字不能重复；空名字、太长、三级、上一级不在了都不行
+        assert "已经有叫" in str(_error(env, "regcats.create", name="表计信息"))
+        assert "已经有叫" in str(_error(env, "regcats.create", name="通信参数", parent_id=first["id"]))
+        assert "不能为空" in str(_error(env, "regcats.create", name="  "))
+        assert "最多 32" in str(_error(env, "regcats.create", name="长" * 33))
+        assert "只有两级" in str(_error(env, "regcats.create", name="三级", parent_id=second["id"]))
+        assert "不在了" in str(_error(env, "regcats.create", name="x", parent_id="rc-9999"))
+        assert _tree(env) == [("表计信息", ["通信参数"], 0)]  # 没有一次建得成
+        # 改名
+        renamed = _call(env, "regcats.rename", id=second["id"], name=" 通信标识 ")
+        assert renamed["item"]["name"] == "通信标识" and renamed["tree"][0]["children"][0]["name"] == "通信标识"
+        third = _call(env, "regcats.create", name="温度", parent_id=first["id"])["item"]
+        assert "已经有叫" in str(_error(env, "regcats.rename", id=third["id"], name="通信标识"))
+        assert "不在了" in str(_error(env, "regcats.rename", id="rc-9999", name="x"))
+        # 删除：下面还有二级分类的不能删
+        assert "先删掉" in str(_error(env, "regcats.delete", id=first["id"]))
+        for item in (second, third):
+            assert _call(env, "regcats.delete", id=item["id"])["tree"][0]["name"] == "表计信息"
+        assert _call(env, "regcats.delete", id=first["id"])["tree"] == []
+        assert "不在了" in str(_error(env, "regcats.delete", id=first["id"]))
+
+    def test_tree_is_kept_in_a_file(self, env):
+        first = _call(env, "regcats.create", name="表计信息")["item"]
+        _call(env, "regcats.create", name="通信参数", parent_id=first["id"])
+        path = os.path.join(os.path.dirname(store_module.DEVICES_FILE), "reg_categories.json")
+        saved = json.loads(open(path, encoding="utf-8").read())
+        assert saved == [{"id": "rc-0001", "name": "表计信息", "parent": ""}, {"id": "rc-0002", "name": "通信参数", "parent": "rc-0001"}]
+        assert _load_after_restart("regcats.list") == {"tree": [
+            dict(saved[0], used=0, children=[dict(saved[1], used=0)])]}
+        # 上一级已经不在了的二级分类：读进来时提升成一级的
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(saved[1:], handle)
+        assert _load_after_restart("regcats.list")["tree"][0]["parent"] == ""
+
+    def test_categories_in_use_cannot_be_deleted(self, env):
+        _with_model(env)
+        _job(env, "devregs.refresh", device_id="dev-001")
+        first = _call(env, "regcats.create", name="表计信息")["item"]
+        assert _tree(env) == [("表计信息", [], 1)]  # device_name 在用
+        child = _call(env, "regcats.create", name="标识", parent_id=first["id"])["item"]
+        other = _call(env, "regcats.create", name="别的")["item"]
+        same_name = _call(env, "regcats.create", name="标识", parent_id=other["id"])["item"]
+        assert _tree(env) == [("表计信息", ["标识"], 1), ("别的", ["标识"], 0)]  # 同名的二级挂在别的一级下面不算
+        assert "有 1 条寄存器在用" in str(_error(env, "regcats.delete", id=child["id"]))
+        assert _call(env, "regcats.delete", id=same_name["id"])["removed"]["id"] == same_name["id"]
+
+    def test_import_from_the_register_system(self, env):
+        assert "还没有填写" in str(_error(env, "regcats.preview"))
+        _save_settings(env)
+        _call(env, "regcats.create", name="表计信息")  # 本机已有同名的一级分类
+        preview = _job(env, "regcats.preview")
+        assert preview == {"server": SERVER, "items": [
+            {"cat1": "表计信息", "cat2": "", "exists": True},
+            {"cat1": "表计信息", "cat2": "通信参数", "exists": False},
+            {"cat1": "运行数据", "cat2": "", "exists": False},
+            {"cat1": "运行数据", "cat2": "温度", "exists": False}]}
+        # 勾了新的三个
+        result = _call(env, "regcats.import", items=preview["items"][1:])
+        assert result["added"] == 3
+        assert _tree(env) == [("表计信息", ["通信参数"], 0), ("运行数据", ["温度"], 0)]
+        # 再导一遍一个都不新建；勾了一个二级、它的一级本机没有：一级一起建
+        assert _call(env, "regcats.import", items=[{"cat1": "表计信息", "cat2": "通信参数"}])["added"] == 0
+        assert _call(env, "regcats.import", items=[{"cat1": "报警", "cat2": "告警掩码"}])["added"] == 2
+        assert _tree(env)[-1] == ("报警", ["告警掩码"], 0)
+        assert _error(env, "regcats.import", items="x").code == rpc.INVALID_PARAMS
+        assert _error(env, "regcats.import", items=[{"cat2": "x"}]).code == rpc.INVALID_PARAMS
+        assert _error(env, "regcats.import", items=[{"cat1": "  ", "cat2": ""}]).code == rpc.INVALID_PARAMS

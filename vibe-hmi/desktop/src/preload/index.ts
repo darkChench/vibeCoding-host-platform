@@ -57,6 +57,10 @@ const hmi = {
   }): Promise<CallResult<SaveFileResult>> {
     return ipcRenderer.invoke(IPC.saveFile, options)
   },
+  /** 只弹"另存为"、把选好的路径交给界面；文件由后台直接写（历史数据的 CSV）。失败不抛异常，以 { ok: false, error } 返回 */
+  pickSavePath(options: { name: string; title?: string; filters?: FileFilter[] }): Promise<CallResult<SaveFileResult>> {
+    return ipcRenderer.invoke(IPC.pickSavePath, options)
+  },
   /** 在资源管理器里显示某个文件 */
   showItem(path: string): Promise<boolean> {
     return ipcRenderer.invoke(IPC.showItem, path)

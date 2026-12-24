@@ -16,9 +16,13 @@ export const PAGES = [
   { id: 'deviceManage', name: '设备管理', group: '设备' },
   { id: 'serial', name: '串口连接', group: '设备' },
   { id: 'monitor', name: '实时监控', group: '设备' },
+  // 设备读写排在实时监控下面（2026-12-22 上午用户定的）；设备寄存器、分类管理在「设备」组的最后
+  { id: 'devRw', name: '设备读写', group: '设备' },
   { id: 'statusPolicy', name: '状态策略', group: '设备' },
   { id: 'params', name: '参数配置', group: '设备' },
   { id: 'gwConfig', name: '国网配置', group: '设备' },
+  { id: 'devRegs', name: '设备寄存器', group: '设备' },
+  { id: 'regCats', name: '分类管理', group: '设备' },
   { id: 'alarms', name: '报警记录', group: '数据' },
   { id: 'history', name: '历史数据', group: '数据' },
   { id: 'settings', name: '系统设置', group: '数据' },

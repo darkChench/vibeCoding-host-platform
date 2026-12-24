@@ -82,6 +82,10 @@ const ICON = {
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   grip: '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/>',
   skipForward: '<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/>',
+  // 分类管理(2026-12-21 的提案):Lucide 的 list-tree
+  listTree: '<path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>',
+  // 设备读写(2026-12-22 的提案):Lucide 的 toggle-right
+  toggle: '<rect width="20" height="12" x="2" y="6" rx="6"/><circle cx="16" cy="12" r="2"/>',
   // 状态监测(2026-12-15):还没读到数时的虚线圈(国网页的传感器状态没读时用的也是它)
   circleDashed: '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
 };
@@ -552,9 +556,12 @@ const MENU = [
     { id: 'deviceManage', name: '设备管理', icon: 'database', frame: '02_设备管理' },
     { id: 'serial', name: '串口连接', icon: 'plug', frame: '03_串口连接' },
     { id: 'monitor', name: '实时监控', icon: 'chart', frame: '04_实时监控' },
+    { id: 'devRw', name: '设备读写', icon: 'toggle', frame: '15_设备读写' },
     { id: 'statusPolicy', name: '状态策略', icon: 'shield', frame: '05_状态策略' },
     { id: 'params', name: '参数配置', icon: 'sliders', frame: '06_参数配置' },
     { id: 'gwConfig', name: '国网配置', icon: 'zap', frame: '07_国网配置' },
+    { id: 'devRegs', name: '设备寄存器', icon: 'cpu', frame: '13_设备寄存器' },
+    { id: 'regCats', name: '分类管理', icon: 'listTree', frame: '14_分类管理' },
   ] },
   { name: '数据', items: [
     { id: 'alarms', name: '报警记录', icon: 'bell', frame: '08_报警记录' },
@@ -583,12 +590,15 @@ const TAGS_SAMPLING = Object.assign({}, TAGS, { monitor: { text: '采集中', to
 // 品牌那一块只剩产品名和副标题（Logo、波形函数和 S00_动态图标 那一帧一起删了）。
 const PRODUCT_NAME = '多参量多协议系统';
 
-/** 侧栏:品牌、三组菜单(当前项是浅蓝底蓝字)、底部的时钟。串口连接状态只在顶栏显示。collapsed 时缩到 64 宽,只留图标 */
+/** 侧栏:品牌、三组菜单(当前项是浅蓝底蓝字)、底部的时钟。串口连接状态只在顶栏显示。collapsed 时缩到 64 宽,只留图标。
+ *  菜单 15 项(2026-12-22:「设备读写」排在「实时监控」后面——用户上午定的,「设备寄存器」「分类管理」在「设备」组的最后;
+ *  原来只给 13、14、15 三页用的那套菜单,他点头之后挪进了 MENU)。菜单项 34 高、分组名上面的留白 6——15 项按原来的 40 / 12
+ *  在 800 高的窗口里放不下,收紧一档(界面的 styles.css 也是这两个数);收起时还是 40 见方的图标 */
 function Sidebar(o = {}) {
   const items = [];
   if (o.collapsed) {
     // 分组名放不下,用一道细线隔开;状态标签收进鼠标停留时的提示里
-    MENU.forEach((g, gi) => {
+    (o.menu || MENU).forEach((g, gi) => {
       if (gi) items.push(Row([{ type: 'rect', name: '分组线', w: 32, h: 1, fill: C.border }], { name: '分组线/' + g.name, w: 'fill', padding: [10, 4] }));
       g.items.forEach((it) => {
         const on = o.active === it.id;
@@ -601,8 +611,8 @@ function Sidebar(o = {}) {
       Col(items, { name: '菜单', w: 'fill', h: 'fill', padding: [4, 12], gap: 4 }),
     ], { name: '侧栏', w: 64, h: 'fill', fill: C.surface, stroke: C.border, strokeSides: 'right' });
   }
-  MENU.forEach((g) => {
-    items.push(Row([T(g.name, { style: 'caption', color: C.sub })], { name: '分组/' + g.name, w: 'fill', padding: [12, 12, 4, 12] }));
+  (o.menu || MENU).forEach((g) => {
+    items.push(Row([T(g.name, { style: 'caption', color: C.sub })], { name: '分组/' + g.name, w: 'fill', padding: [6, 12, 0, 12] }));
     g.items.forEach((it) => {
       const on = o.active === it.id;
       const tag = o.tags && o.tags[it.id];
@@ -610,7 +620,7 @@ function Sidebar(o = {}) {
         Icon(it.icon, 20, on ? C.primary : C.sub),
         T(it.name, { bold: on, color: on ? C.primary : C.sub, ...(tag ? { grow: 1 } : {}) }),
         tag ? Tag(tag.text, tag.tone || 'default') : null,
-      ], { name: '菜单项/' + it.name, w: 'fill', h: 40, padding: [0, 12], gap: 12, crossAlign: 'center', radius: 'radius/sm', fill: on ? C.soft : null, onClick: it.frame }));
+      ], { name: '菜单项/' + it.name, w: 'fill', h: 34, padding: [0, 12], gap: 12, crossAlign: 'center', radius: 'radius/sm', fill: on ? C.soft : null, onClick: it.frame }));
     });
   });
   return Col([

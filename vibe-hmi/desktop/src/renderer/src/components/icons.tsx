@@ -31,6 +31,7 @@ import {
   LayoutGrid as LayoutGridIcon,
   Link as LinkIcon,
   LinkOff as LinkOffIcon,
+  ListTree as ListTreeIcon,
   Moon as MoonIcon,
   Pause as PauseIcon,
   Pencil as PencilIcon,
@@ -45,6 +46,7 @@ import {
   SkipForward as SkipForwardIcon,
   SlidersHorizontal as SlidersHorizontalIcon,
   Sun as SunIcon,
+  ToggleRight as ToggleRightIcon,
   Trash2 as Trash2Icon,
   TriangleAlert as TriangleAlertIcon,
   Unplug as UnplugIcon,
@@ -140,3 +142,6 @@ export const GripVertical = at16(GripVerticalIcon)
 export const Ellipsis = at16(EllipsisIcon)
 export const ChevronUp = at16(ChevronUpIcon)
 export const SkipForward = at16(SkipForwardIcon)
+// 分类管理的树形图标、设备读写的开关（2026-12-22 加的两页）
+export const ListTree = at16(ListTreeIcon)
+export const ToggleRight = at16(ToggleRightIcon)

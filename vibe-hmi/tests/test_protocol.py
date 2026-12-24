@@ -9,13 +9,20 @@
     .venv/Scripts/python.exe -m pytest tests/test_protocol.py -v
 """
 import struct
+from types import SimpleNamespace
+
 import pytest
+
+from fake_bus import FakeBus
 from src.protocol.modbus_protocol import (
     crc16,
     append_crc,
     build_read_frame,
     build_write_frame,
+    build_write_multiple_frame,
     type_to_reg_count,
+    param_reg_count,
+    format_bytes_value,
     float32_to_bytes,
     bytes_to_float32,
     verify_crc,
@@ -239,6 +246,39 @@ class TestModbusProtocol:
         # 写响应 = echo 请求帧
         assert result["response"] == result["frame"]
 
+    def test_bytes_param_read_and_write(self):
+        """字节串参数（2026-12-21 用户定的）：读显示 HEX 附 ASCII，写用功能码 16、长度要和 len 一致"""
+        proto = ModbusProtocol(slave_id=1, connection_state="connected")
+        proto.set_mock_transport(True)
+        param = self._make_param(name="meter_id", address="2000", type="bytes",
+                                 access="读写", unit="-", decimals=0, len=6)
+
+        assert param_reg_count(param) == 3
+        # 全部字节都可打印时附 ASCII；0x20 这种不可打印的就不附
+        parsed = parse_read_response([1, 0x03, 6, 0x43, 0x31, 0x43, 0x34, 0x08, 0x20], param)
+        assert parsed["eng_value"] == "43 31 43 34 08 20"
+        data = [0x43, 0x31, 0x43, 0x34]
+        assert format_bytes_value(data) == "43 31 43 34（ASCII：C1C4）"
+        assert format_bytes_value([0x01, 0x02]) == "01 02"          # 不可打印就不附
+
+        result = proto.write_param(param, "c1c4 0820 0004")            # 带空格、小写都收
+        assert result["ok"] is True
+        assert result["frame"][1] == 0x10                              # 功能码 16 写多寄存器
+        assert result["frame"][2:4] == [0x07, 0xD0]                    # 地址 2000
+        assert result["frame"][4:6] == [0x00, 0x03]                    # 3 个寄存器
+        assert bytes(result["frame"][7:13]) == bytes.fromhex("C1C408200004")
+
+        bad = proto.write_param(param, "C1C4")                          # 长度不对
+        assert bad["ok"] is False and "长度要是 6 字节" in bad["error"]
+        bad = proto.write_param(param, "XYZ")                           # 不是十六进制
+        assert bad["ok"] is False and "十六进制" in bad["error"]
+
+    def test_bytes_param_short_read_pads(self):
+        """回包数据不足 len 时补零，别越界"""
+        param = self._make_param(name="meter_id", address="2000", type="bytes", access="读写", len=6)
+        parsed = parse_read_response([1, 0x03, 2, 0x43, 0x31], param)
+        assert parsed["eng_value"].startswith("43 31 00 00 00 00")
+
     def test_write_param_disconnected(self):
         """断线时 write_param 返回 ok=False"""
         proto = ModbusProtocol(slave_id=1, connection_state="disconnected")
@@ -262,6 +302,75 @@ class TestModbusProtocol:
 # ========== 国网写帧 sub_id 钉死测试 ==========
 # 防止再次写错 sub_id：ADDR=0x01 / BAUD=0x02 / PARITY=0x03 / DT=0x04
 # 子项 ID 与头部常量必须一一对应。
+
+def _param(**fields):
+    """一条最简单的参数：uint16、地址 100"""
+    return dict({"name": "p", "type": "uint16", "address": "100", "decimals": 0}, **fields)
+
+
+class TestWriteParam:
+    """写参数走按协议回包的替身（2026-12-22 改的：设备读写页、设备寄存器页要写数值参数）"""
+
+    def test_function_16_response_is_accepted(self):
+        """功能码 16 的回包不是整帧原样回来：是从站、功能码、地址、数量这 6 个字节加 CRC。
+        以前只认整帧原样，真设备回 16 的回包时每次都被判成「写响应与请求不匹配」"""
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        result = protocol.write_param(_param(type="bytes", len=4), "C1C40820")
+        assert result["ok"] is True and bus.registers == {100: 0xC1C4, 101: 0x0820}
+        assert len(bus.received) == 1 and bus.received[0][1] == 0x10
+
+    def test_wide_types_are_written_as_two_registers(self):
+        """int32 / uint32 / float32 占两个寄存器：功能码 16、4 个字节（以前走 06，只写出去低 16 位）"""
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=2)
+        protocol.set_serial_transport(bus)
+        assert protocol.write_param(_param(type="uint32"), 70000)["ok"] is True
+        assert bus.received[0][1] == 0x10 and bus.registers == {100: 0x0001, 101: 0x1170}
+        assert protocol.write_param(_param(type="int16"), -2)["ok"] is True
+        assert bus.received[1] == build_write_frame(2, "100", 0xFFFE) and bus.registers[100] == 0xFFFE
+        assert protocol.write_param(_param(type="float32"), -1.5)["ok"] is True
+        assert [bus.registers[100], bus.registers[101]] == [0xBFC0, 0x0000]
+        assert protocol.write_param(_param(type="uint16", decimals=2), "1.5")["ok"] is True
+        assert bus.received[-1] == build_write_frame(2, "100", 150) and bus.registers[100] == 150
+
+    def test_values_that_are_not_numbers_are_reported_and_nothing_is_sent(self):
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        for param, value in ((_param(), "abc"), (_param(type="float32"), 1e40), (_param(), None)):
+            assert protocol.write_param(param, value) == {"ok": False, "error": "要写的值得是数字", "retried": 0}
+        assert bus.received == []
+
+    def test_device_refusal_is_reported_and_not_retried(self):
+        bus = FakeBus(refuse={100})
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        result = protocol.write_param(_param(), 5)
+        assert result == {"ok": False, "error": "设备拒绝了这次写入（Modbus 异常 04：设备故障）", "retried": 0}
+        assert len(bus.received) == 1
+
+    def test_injected_port_that_is_not_connected_does_not_simulate(self):
+        """注入了串口管理器、但串口没连上：按没应答处理，不去走纯模拟（以前会回编出来的数）"""
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(SimpleNamespace(is_connected=False))
+        assert protocol.read_param(_param())["ok"] is False
+        assert protocol.read_params_batch([_param()])["p"]["ok"] is False
+        assert protocol.write_param(_param(), 1)["ok"] is False
+
+    def test_batch_read_splits_groups_longer_than_125_registers(self):
+        """连着的一长串寄存器按 125 个一组切开：以前整组截到 125，后面那些报「数据长度不足」"""
+        bus = FakeBus({address: address for address in range(100, 400)})
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        params = [_param(name=f"p{address}", address=str(address)) for address in range(100, 400, 2)]
+        result = protocol.read_params_batch(params)
+        assert all(info["ok"] for info in result.values()) and len(result) == 150
+        assert result["p100"]["value"] == 100 and result["p298"]["value"] == 298 and result["p398"]["value"] == 398
+        assert [(frame[2] << 8) | frame[3] for frame in bus.received] == [100, 226, 352]
+        assert [(frame[4] << 8) | frame[5] for frame in bus.received] == [125, 125, 47]
+
 
 class TestGwWriteSubIds:
     """子项 ID 与头部常量的一致性"""
@@ -324,9 +433,11 @@ class TestGwWriteFrames:
             build_gw_write_parity_frame(2, 3)
 
     def test_baud_value_out_of_range(self):
-        """baud_code 必须在 0/1/2/3 之间"""
-        with pytest.raises(ValueError):
-            build_gw_write_baud_frame(2, 4)
+        """baud_code 写进设备的是一个字节：0～255（标准的 0～3，用户自己加的可以是别的，2026-12-22）；超出不让写"""
+        assert build_gw_write_baud_frame(2, 4)[8] == 4
+        for code in (256, -1, "4", True):
+            with pytest.raises(ValueError):
+                build_gw_write_baud_frame(2, code)
 
     def test_addr_value_out_of_range(self):
         """addr 必须在 1~247 之间"""

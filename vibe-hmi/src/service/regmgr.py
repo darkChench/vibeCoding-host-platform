@@ -24,8 +24,10 @@ TIMEOUT = (3, 15)
 NO_PROXY = {"http": None, "https": None}
 
 # 寄存器的类型 → 上位机的数据类型。char、uint8 是字符串、字节数组，上位机没有对应的类型
-TYPES = {"float": "float32", "int16_t": "int16", "uint16_t": "uint16", "int32_t": "int32", "uint32_t": "uint32"}
-UNSUPPORTED = ("char", "uint8")
+# char、uint8（字符串 / 字节数组）2026-12-21 起导成 bytes 参数：读显示 HEX 附 ASCII、能写、进历史不画曲线
+TYPES = {"float": "float32", "int16_t": "int16", "uint16_t": "uint16", "int32_t": "int32", "uint32_t": "uint32",
+         "char": "bytes", "uint8": "bytes"}
+UNSUPPORTED = ()
 ACCESS = {"ro": "只读", "rw": "读写"}
 
 TEXT_UNSUPPORTED = "字符串或字节数组，上位机不支持"
@@ -39,8 +41,9 @@ TEXT_NOT_SYSTEM = "{server} 返回的不是寄存器管理系统的数据，请�
 
 # 参数名的规则，和参数配置表单里的一样：字母数字下划线、不以数字开头
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# 清单里带上寄存器的这几个字段（界面要显示的）
-REGISTER_FIELDS = ("id", "varName", "name", "address", "type", "len", "access", "unitSymbol", "note", "active")
+# 清单里带上寄存器的这几个字段（界面要显示的）。cat1 / cat2 是一级、二级分类的名字（2026-12-22 加的：设备寄存器页按它们分组）
+REGISTER_FIELDS = ("id", "varName", "name", "address", "type", "len", "access", "unitSymbol", "note", "active",
+                   "cat1", "cat2")
 
 
 class RegmgrError(Exception):
@@ -124,6 +127,15 @@ def _object(response) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _array(response) -> list | None:
+    """把返回的内容当成一个 JSON 数组；不是 JSON、或者不是数组算 None"""
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    return data if isinstance(data, list) else None
+
+
 def _failure(response, server: str) -> RegmgrError:
     """状态码不是 2xx、或者返回的不是那边的 JSON：换成给用户看的文字"""
     status = response.status_code
@@ -164,8 +176,17 @@ class Client:
         body = response.json()
         return body if isinstance(body, dict) else {}
 
-    def _send(self, method: str, path: str, **kwargs):
-        """地址 = 服务器地址去掉末尾的 / 再拼路径。出错（连不上、4xx / 5xx、返回的不是 JSON）都换成给用户看的文字"""
+    def get_list(self, path: str) -> list:
+        """发一个要登录的 GET，返回那边的 JSON 数组（分类树是这样的，外面没有包一层）。还没有会话就先登录"""
+        if not self._sid:
+            self.login()
+        response = self._send("get", path, as_list=True)
+        body = response.json()
+        return body if isinstance(body, list) else []
+
+    def _send(self, method: str, path: str, as_list: bool = False, **kwargs):
+        """地址 = 服务器地址去掉末尾的 / 再拼路径。出错（连不上、4xx / 5xx、返回的不是 JSON）都换成给用户看的文字。
+        as_list：那边的接口回的是数组而不是对象（分类树）"""
         if self._sid:
             kwargs["cookies"] = {"sid": self._sid}
         try:
@@ -173,7 +194,7 @@ class Client:
             response = _http(method, self.server + path, timeout=TIMEOUT, proxies=NO_PROXY, **kwargs)
         except Exception as e:  # 联网的种种异常：都是一句话
             raise _unreachable(self.server, e) from None
-        if response.status_code >= 400 or _object(response) is None:
+        if response.status_code >= 400 or (_object(response) is None and not (as_list and _array(response) is not None)):
             raise _failure(response, self.server)
         return response
 
@@ -214,6 +235,12 @@ def fetch_registers(client: Client, product_id) -> list[dict]:
     return fetch_all(client, "/api/registers", {"productId": product_id})
 
 
+def fetch_categories(client: Client) -> list[dict]:
+    """那边的分类树（GET /api/categories）：[{id, name, parentId, usedCount, children: […]}]，两级、所有产品共用。
+    分类管理页"从寄存器管理系统导入"用（2026-12-22 加的）"""
+    return [node for node in client.get_list("/api/categories") if isinstance(node, dict)]
+
+
 def test_connection(server_url: str, username: str, password: str) -> dict:
     """登录一次、再问一次"我是谁"，看设置对不对。返回 {"ok": True, "user"} 或 {"ok": False, "error"}，不抛异常"""
     try:
@@ -235,19 +262,23 @@ def to_param(register: dict) -> dict | None:
     kind = str(register.get("type") or "")
     if kind not in TYPES:
         return None
+    is_bytes = TYPES[kind] == "bytes"
     var_name = str(register.get("varName") or "")
-    access = ACCESS.get(str(register.get("access") or ""), "只读")  # 不认识的读写方式按只读算（不会往设备里写）
+    marked = str(register.get("access") or "")
+    # 字节串参数权限没标的默认"读写"（2026-12-21 用户定的，meterID 就是要能写）；别的没标仍按只读算
+    access = ACCESS.get(marked, "读写" if is_bytes else "只读")
     unit = str(register.get("unitSymbol") or "").strip()
     address = register.get("address")
     if isinstance(address, (int, float)) and not isinstance(address, bool):
         address = str(int(address))  # 那边给的是十进制的数字，存成十进制的字符串
     else:
         address = str(address or "")
-    return {
+    result = {
         "name": var_name,
         "display": str(register.get("name") or "").strip() or var_name,  # 中文名是空的就用变量名
         "address": address,
-        "category": "采样参数" if access == "只读" else "配置参数",
+        # 字节串是采样参数：轮询才读得到、也进历史（2026-12-21 用户定的）
+        "category": "采样参数" if (access == "只读" or is_bytes) else "配置参数",
         "type": TYPES[kind],
         "access": access,
         "curve": "否",
@@ -258,6 +289,14 @@ def to_param(register: dict) -> dict | None:
         "max": "",
         "desc": str(register.get("note") or ""),
     }
+    if is_bytes:
+        # 长度（字节）寄存器系统没标（meterID 那行是"—"）就默认 6，参数配置里随时可改
+        try:
+            item_len = max(1, min(246, int(register.get("len") or 6)))
+        except (TypeError, ValueError):
+            item_len = 6
+        result["len"] = item_len
+    return result
 
 
 def _address_value(address) -> int | None:

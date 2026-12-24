@@ -3,13 +3,12 @@ import { Button, Card, DatePicker, Segmented, Select, Space } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import { Download, History, Search, Trash2 } from '../components/icons'
 import { api } from '../api'
-import type { HistoryDevice, HistoryParam, HistoryRow, TimeRange } from '../api'
+import type { HistoryDevice, HistoryParam, HistoryQuery, HistoryQueryResult } from '../api'
 import { TrendChart, type TrendSeries } from '../components/TrendChart'
 import { ControlLabel, EmptyHint, LegendItem, PageHeader, StatusTag } from '../components/ui'
-import { toCsv } from '../lib/csv'
 import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
-import { errorText, saveTextFile, showItem } from '../lib/hmi'
+import { errorText, pickSavePath, showItem } from '../lib/hmi'
 import { currentDevice } from '../state/devices'
 import { theme as themeState } from '../state/theme'
 import { chartColors } from '../theme'
@@ -23,8 +22,10 @@ import { DeleteHistoryModal } from './DeleteHistoryModal'
  * 内容的档次：
  *   一级  "查询"——来这一页就是为了看一段时间的曲线
  *   二级  "导出""删除数据"和时间范围、设备、采样点位的选择
- * 曲线只画、不缩放；数据量大时由图表库抽样，趋势不变。
- * 导出的是查询结果的全部行（不抽样），宽表：一个时刻一行，一个参数一列。
+ * 曲线只画、不缩放。数据由后台抽样（每个参数最多 4000 个点，留首、尾、最小、最大和断点，见 history_db.query_series），
+ * "近7天"这样的大段也只是一个几 MB 的消息——2026-12-23 之前是一条采样一个对象、有多少给多少，
+ * 长期运行的机器上把程序撑死过。查询和导出都是任务（history.query / history.export），结果走 job.done。
+ * 导出的是查询结果的全部行（不抽样），后台边读库边写成 CSV（见 history_export.py）：宽表，一个时刻一行，一个参数一列。
  */
 
 const TIME_FORMAT = 'YYYY-MM-DD HH:mm:ss'
@@ -39,18 +40,6 @@ const QUICK_RANGES = [
 const CUSTOM = '自定义'
 type RangeKey = (typeof QUICK_RANGES)[number]['label'] | typeof CUSTOM
 
-/** 把库里的时间戳统一成 YYYY-MM-DD HH:MM:SS.mmm */
-export function normalizeTimestamp(text: string): string {
-  const [head, fraction = ''] = text.trim().replace('T', ' ').split('.')
-  return `${head}.${fraction.padEnd(3, '0').slice(0, 3)}`
-}
-
-/** 时间戳 → 毫秒；认不出的返回 null（那个点就不画） */
-function toMillis(text: string): number | null {
-  const parsed = dayjs(text.trim().replace(' ', 'T'))
-  return parsed.isValid() ? parsed.valueOf() : null
-}
-
 export function HistoryPage() {
   const { message } = useFeedback()
   const [devices, setDevices] = useState<HistoryDevice[]>([])
@@ -59,9 +48,10 @@ export function HistoryPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [range, setRange] = useState<RangeKey>('近1小时')
   const [custom, setCustom] = useState<[Dayjs, Dayjs]>(() => [dayjs().subtract(1, 'hour'), dayjs()])
-  /** null：还没查询过（空状态的文字不一样） */
-  const [rows, setRows] = useState<HistoryRow[] | null>(null)
+  /** 最近一次查询的结果和当时的条件（导出要用同一组条件）。null：还没查询过（空状态的文字不一样） */
+  const [result, setResult] = useState<{ data: HistoryQueryResult; query: HistoryQuery } | null>(null)
   const [querying, setQuerying] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const dark = useStore(themeState) === 'dark'
   const palette = useMemo(() => chartColors(dark), [dark])
@@ -101,10 +91,10 @@ export function HistoryPage() {
 
   // 换了设备或点位之后，上一次的曲线就不对了，清掉
   useEffect(() => {
-    setRows(null)
+    setResult(null)
   }, [deviceId, selected])
 
-  function timeRange(): TimeRange {
+  function timeRange(): { start_time: string; end_time: string } {
     if (range === CUSTOM) return { start_time: custom[0].format(TIME_FORMAT), end_time: custom[1].format(TIME_FORMAT) }
     const end = dayjs()
     return {
@@ -125,13 +115,14 @@ export function HistoryPage() {
       return
     }
     const period = timeRange()
-    if (period.start_time! >= period.end_time!) {
+    if (period.start_time >= period.end_time) {
       message.warning('开始时间必须早于结束时间')
       return
     }
+    const request: HistoryQuery = { device_id: deviceId, param_names: selected, ...period }
     setQuerying(true)
     try {
-      setRows((await api.history.query({ device_id: deviceId, param_names: selected, ...period })).rows)
+      setResult({ data: await api.history.query(request), query: request })
       setUpdatedAt(new Date().toLocaleTimeString('sv-SE'))
     } catch (error) {
       message.error(`查询失败：${errorText(error)}`)
@@ -141,45 +132,39 @@ export function HistoryPage() {
   }
 
   const series = useMemo<TrendSeries[]>(() => {
-    const byName = new Map<string, [number, number | null][]>()
-    for (const row of rows ?? []) {
-      const time = toMillis(row.timestamp)
-      if (time === null) continue
-      const points = byName.get(row.param_name)
-      if (points) points.push([time, row.value])
-      else byName.set(row.param_name, [[time, row.value]])
-    }
-    // 按选中的顺序画，颜色才是固定的
-    return selected.flatMap((name, index) => {
-      const points = byName.get(name)
-      const definition = params.find((item) => item.name === name)
-      const display = definition?.display || name
+    // 后台照选中的顺序给（值是文字的参数没有点）；颜色按下标的次序，才是固定的
+    return (result?.data.series ?? []).map((item, index) => {
+      const definition = params.find((param) => param.name === item.name)
+      const display = definition?.display || item.name
       const unit = definition?.unit
-      return points
-        ? [{ name: unit ? `${display}(${unit})` : display, color: palette[index % palette.length], points }]
-        : []
+      return {
+        name: unit ? `${display}(${unit})` : display,
+        color: palette[index % palette.length],
+        // 值是 null 的点曲线在这里断开（采到了、值无效）
+        points: item.times.map((time, at) => [time, item.values[at]] as [number, number | null]),
+      }
     })
-  }, [rows, selected, params, palette])
-  /** 横轴的两端就是查询的时间段 */
-  const period = rows ? timeRange() : null
+  }, [result, params, palette])
+  /** 横轴的两端就是查询的那段时间 */
+  const period = result?.query ?? null
 
   // 只有一条曲线时纵轴写"名称(单位)"；多条的单位可能不一样，不写
   const only = series.length === 1 ? series[0].name : undefined
   const device = devices.find((item) => item.id === deviceId)
 
+  /** 导出最近一次查询的结果：先弹"另存为"拿到路径，后台照同一组条件边读库边写 */
   async function exportCsv(): Promise<void> {
-    if (!rows?.length || !device) return
+    if (!result || !device) return
+    setExporting(true)
     try {
-      const path = await saveTextFile(
-        `history_${dayjs().format('YYYYMMDD_HHmmss')}.csv`,
-        buildCsv(rows, params, device.name),
-        [{ name: 'CSV 文件', extensions: ['csv'] }]
-      )
+      const path = await pickSavePath(`history_${dayjs().format('YYYYMMDD_HHmmss')}.csv`, [
+        { name: 'CSV 文件', extensions: ['csv'] },
+      ])
       if (!path) return
+      const summary = await api.history.exportCsv({ ...result.query, path })
       message.success(
         <span>
-          已导出 {new Set(rows.map((row) => normalizeTimestamp(row.timestamp))).size} 个时间点 × {series.length}{' '}
-          个参数。
+          已导出 {summary.times.toLocaleString('en-US')} 个时间点 × {summary.params} 个参数。
           <Button type="link" size="small" onClick={() => showItem(path)}>
             打开所在位置
           </Button>
@@ -187,11 +172,13 @@ export function HistoryPage() {
       )
     } catch (error) {
       message.error(`导出失败：${errorText(error)}`)
+    } finally {
+      setExporting(false)
     }
   }
 
   async function deleted(): Promise<void> {
-    setRows(null)
+    setResult(null)
     await Promise.all([loadDevices(deviceId), refreshOverview()])
   }
 
@@ -260,14 +247,14 @@ export function HistoryPage() {
           <Button type="primary" icon={<Search />} loading={querying} onClick={() => void query()}>
             查询
           </Button>
-          <Button icon={<Download />} disabled={!rows?.length} onClick={() => void exportCsv()}>
+          <Button icon={<Download />} disabled={!result?.data.count} loading={exporting} onClick={() => void exportCsv()}>
             导出
           </Button>
           <Button type="text" danger icon={<Trash2 />} disabled={!devices.length} onClick={() => setDeleteOpen(true)}>
             删除数据
           </Button>
           {/* 设计稿里"最近更新"紧跟在按钮后面（隔 24），不是靠右 */}
-          {rows !== null && updatedAt && <span className="ml-4 text-xs text-fg-secondary">最近更新：{updatedAt}</span>}
+          {result !== null && updatedAt && <span className="ml-4 text-xs text-fg-secondary">最近更新：{updatedAt}</span>}
         </div>
       </Card>
 
@@ -277,16 +264,18 @@ export function HistoryPage() {
         title={
           <Space size={8}>
             趋势曲线
-            {rows && <StatusTag tone="muted">{rows.length.toLocaleString('en-US')} 条</StatusTag>}
+            {result && <StatusTag tone="muted">{result.data.count.toLocaleString('en-US')} 条</StatusTag>}
+            {/* 点数太多时后台抽样画曲线（导出的仍是全部数据）；告诉看图的人一声 */}
+            {result?.data.sampled && <StatusTag tone="muted">曲线抽样</StatusTag>}
           </Space>
         }
         styles={{ body: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', rowGap: 12 } }}
       >
-        {rows === null ? (
+        {result === null ? (
           <EmptyHint icon={<History size={28} />} className="flex-1">
             请点击「查询」加载数据
           </EmptyHint>
-        ) : rows.length === 0 ? (
+        ) : result.data.count === 0 ? (
           <EmptyHint icon={<History size={28} />} className="flex-1">
             无符合条件的数据
           </EmptyHint>
@@ -327,40 +316,4 @@ export function HistoryPage() {
       />
     </div>
   )
-}
-
-/**
- * 查询结果 → 宽表的 CSV：一个时刻一行，一个参数一列。
- * 表头里用全角空格把列撑宽（Excel 打开就是合适的列宽），时间写成 ="…"，都沿用旧界面的做法。
- */
-export function buildCsv(rows: HistoryRow[], params: HistoryParam[], deviceName: string): string {
-  const names = [...new Set(rows.map((row) => row.param_name))]
-  const byTime = new Map<string, Map<string, number | null>>()
-  for (const row of rows) {
-    const time = normalizeTimestamp(row.timestamp)
-    let values = byTime.get(time)
-    if (!values) byTime.set(time, (values = new Map()))
-    values.set(row.param_name, row.value)
-  }
-  const pad = (text: string, width: number): string => text + '　'.repeat(Math.max(4, width - text.length))
-  const labelOf = (name: string): string => {
-    const definition = params.find((item) => item.name === name)
-    const display = definition?.display || name
-    return definition?.unit ? `${display}(${definition.unit})` : display
-  }
-  const header = [
-    '时间' + '　'.repeat(12),
-    pad('设备', 10 + deviceName.length),
-    ...names.map((name) => pad(labelOf(name), 12)),
-  ]
-  const body = [...byTime].map(([time, values]) => [
-    `="${time}"`,
-    deviceName,
-    // 没采到的留空；设备回的是 NaN 的（库里存成 null）写 NaN
-    ...names.map((name) => {
-      const value = values.get(name)
-      return value === undefined ? '' : value === null ? 'NaN' : value.toFixed(4)
-    }),
-  ])
-  return toCsv([header, ...body])
 }

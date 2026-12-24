@@ -243,7 +243,9 @@
     white-space: nowrap;
   }
 
-  /* 菜单：左右各留 12；分组名上 12、右 12、下 4、左 12；每一项 40 高、里面左右各 12、图标和名字之间 12、圆角 6 */
+  /* 菜单：左右各留 12；分组名上 6、右 12、下 4、左 12；每一项 34 高、里面左右各 12、图标和名字之间 12、圆角 6。
+     2026-12-22 收紧了一档（菜单项 40 → 34、分组名上面 12 → 6）：侧栏加了"设备读写""设备寄存器""分类管理"三项，
+     15 项按原来的高度 800 高的窗口放不下（设计稿里这三页画的就是收紧一档的侧栏）；收起时还是 40 见方的图标 */
   .nav {
     display: flex;
     flex: 1;
@@ -255,7 +257,7 @@
   }
 
   .nav-group-title {
-    padding: 12px 12px 4px;
+    padding: 6px 12px 4px;
     font-size: 12px;
     line-height: 18px;
     color: var(--color-fg-secondary);
@@ -267,7 +269,7 @@
     align-items: center;
     gap: 12px;
     width: 100%;
-    height: 40px;
+    height: 34px;
     padding: 0 12px;
     border: 0;
     border-radius: 6px;
@@ -316,6 +318,7 @@
 
   .sidebar.is-collapsed .nav-item {
     justify-content: center;
+    height: 40px;
     padding: 0;
   }
 
@@ -727,8 +730,18 @@
 
   /* ---------- 串口页 ---------- */
 
-  /* 日志区：跟主题走的浅灰底；行不按宽度折行。12 的字、行高 18，行与行之间 2（和 SerialPage.tsx 的 LINE_HEIGHT 一致）。
+  /* 日志区：跟主题走的浅灰底；行不按宽度折行。默认 12 的字、行高 18，行与行之间 2（按住 Ctrl 滚动滚轮会改字号，
+     行高跟着字号走——SerialPage.tsx 直接写在元素上，和 state/terminalFont.ts 的 terminalRowHeight 一致）。
      没连上、一行都没有时不铺底色，中间只放一句空状态 */
+  /* 日志区外面的一层（不滚动）：缩放字号时的提示浮在它的右上角，不跟着日志滚 */
+  .terminal-shell {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
   .terminal {
     position: relative;
     min-height: 0;
@@ -744,6 +757,22 @@
 
   .terminal.is-blank {
     background: transparent;
+  }
+
+  /* 缩放字号时右上角浮一下的"字号 N"：卡片色的底、细边框，一秒多之后自己消失 */
+  .term-zoom-hint {
+    position: absolute;
+    top: 8px;
+    right: 16px;
+    z-index: 1;
+    padding: 2px 8px;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--color-fg-secondary);
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: 6px;
+    pointer-events: none;
   }
 
   /* 日志的一行：时间（12 个等宽字符那么宽）、方向标签（40 宽、粗体）、正文，中间各隔 12 */
@@ -770,6 +799,15 @@
   .term-text {
     flex: none;
     color: var(--color-fg);
+  }
+
+  /* 国网页实时两张卡片卡头下面的一行（"采集频率"，2026-12-20）：靠右，里面的控件隔 8，和下面的内容隔 12（设计稿） */
+  .gw-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-bottom: 12px;
   }
 
   /* 读写结果的对话框、AI 工具调用的结果：等宽、可滚动，现场排错时照着抄 */
@@ -804,7 +842,7 @@
     user-select: text;
   }
 
-  /* 扩展指令面板里的每一行；鼠标停上去才出现删除 */
+  /* 扩展指令面板、发送历史面板里的每一行；鼠标停上去才出现删除 */
   .ext-row .ext-delete {
     visibility: hidden;
   }
@@ -812,6 +850,98 @@
   .ext-row:hover .ext-delete,
   .ext-row:focus-within .ext-delete {
     visibility: visible;
+  }
+
+  /* 扩展指令面板（2026-12-18 加了拖动排序、备注、双击修改）：行首的拖动把手，24 见方、14 号的次要色图标，
+     按住上下拖。编辑的那一行把手变淡、不能拖；被拖的那一行把手是主色 */
+  .ext-grip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--color-fg-secondary);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .ext-grip:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  .ext-grip:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .ext-row-drag .ext-grip {
+    color: var(--color-primary);
+    cursor: grabbing;
+  }
+
+  /* 指令占剩下的宽度；备注按自己的宽度排在右边，最多 110 宽（约 9 个汉字——再宽就把指令挤没了）；长了截断 */
+  .ext-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ext-note {
+    flex: 0 1 auto;
+    max-width: 110px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--color-fg-secondary);
+  }
+
+  /* 编辑的那一行：浅蓝底（两个输入框的大小写在层的外面：组件库的宽度、内边距不在层里，层里面的规则压不过它） */
+  .ext-row.ext-row-edit {
+    background: var(--color-primary-soft);
+  }
+
+  /* 面板里的说明字（标题下那句、底下两行）：12 号、18 行高，同设计稿。通用的 text-xs 是 16 行高，面板会比设计稿矮 6 */
+  .ext-hint {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--color-fg-secondary);
+  }
+
+  /* 列表的滚动条放在面板右边的留白里、不占行宽（同挑选框里的表格）：出了滚动条行里的控件不往左跳，行宽也同设计稿 */
+  .ext-list {
+    margin-right: -8px;
+    scrollbar-gutter: stable;
+  }
+
+  /* 拖动中：被拖的一行浮在上面（卡片底色 + 主色细边框）、跟着鼠标走，其余的行让开一格（有过渡） */
+  .ext-drag-active .ext-row {
+    transition: transform 0.15s ease-out;
+  }
+
+  .ext-row.ext-row-drag,
+  .ext-row.ext-row-drag:hover {
+    position: relative;
+    z-index: 1;
+    background: var(--color-surface);
+    box-shadow: 0 0 0 1px var(--color-primary);
+    transition: none;
+  }
+
+  /* 拖的时候不选中文字 */
+  body.ext-dragging,
+  body.ext-dragging * {
+    user-select: none !important;
   }
 
   /* 数字用等宽数位，表格里才对得齐 */
@@ -1239,6 +1369,18 @@ body.col-resizing * {
 #root .table-pagination .ant-pagination-total-text {
   margin-inline-end: auto;
   color: var(--color-fg-secondary);
+}
+
+/* 国网页两张实时卡片卡头下面那一行（"采集频率"）里的数值框和单位下拉框：32 高、里面左右各 12（设计稿）。
+   组件库的小号输入框、下拉框默认只有 27 高、左右 7（主题里只把小号按钮调成了 32），这里改它用的那几个变量 */
+#root .gw-toolbar .ant-input-number {
+  --ant-input-number-padding-block-sm: 4px;
+  --ant-input-number-padding-inline-sm: 12px;
+}
+
+#root .gw-toolbar .ant-select {
+  --ant-select-height: 32px;
+  --ant-select-padding-horizontal: 12px;
 }
 
 /* 挑选框的工具行：搜索框、来源设备下拉框和小号按钮一样是 32 高、12 的字（设计稿）。
@@ -1991,6 +2133,30 @@ body .serial-save-size .ant-select.ant-select-disabled .ant-select-suffix {
   color: var(--color-fg-secondary);
 }
 
+/* 串口页发送栏里自动发送开着时（2026-12-18）：发送内容、发送格式、行结束符不能改（用户定的：想换内容先关掉自动发送）。
+   设计稿里是：发送内容浅灰底（同别处的只读输入框），字变淡。这里底色用足的浅灰、字用次要字色——
+   不整组压透明度（那样浅灰底会被冲得更浅）；组件库"不可用"自己那套灰底和更淡的字在这里改掉 */
+body .serial-send-locked .ant-input.ant-input-disabled {
+  background: var(--color-alt);
+  color: var(--color-fg-secondary);
+  cursor: default;
+}
+
+body .serial-send-locked .ant-select.ant-select-disabled {
+  background: var(--color-surface);
+  color: var(--color-fg-secondary);
+  cursor: default;
+}
+
+body .serial-send-locked .ant-select.ant-select-disabled .ant-select-content,
+body .serial-send-locked .ant-select.ant-select-disabled .ant-select-input {
+  color: var(--color-fg-secondary);
+}
+
+body .serial-send-locked .ant-select.ant-select-disabled .ant-select-suffix {
+  color: var(--color-fg-secondary);
+}
+
 /* ---------- 状态监测（实时监控页里的一栏，2026-12-15 用户提的）---------- */
 
 /* 状态监测卡：卡头右边有"收起"的图标按钮，和实时点位卡一样 28 高；收起后没有内容，卡头下面到下边 14 */
@@ -2116,4 +2282,224 @@ body .serial-save-size .ant-select.ant-select-disabled .ant-select-suffix {
    这里用不上，往下顶回去 */
 .monitor-scroll > .monitor-empty {
   margin-bottom: -16px;
+}
+/* 扩展指令编辑行的两个输入框：28 高（行高 40）、12 的字；指令框 154 宽、备注框 100 宽（设计稿）。
+   写在层的外面：组件库的宽度、内边距、字号不在层里，层里面的规则压不过它。
+   前缀用 body 不用 #root：面板是浮层，挂在 body 下、不在 #root 里面 */
+body .ext-row input.ant-input.ext-edit-text,
+body .ext-row input.ant-input.ext-edit-note {
+  flex: none;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+body .ext-row input.ant-input.ext-edit-text {
+  width: 154px;
+}
+
+body .ext-row input.ant-input.ext-edit-note {
+  width: 100px;
+}
+
+/* ---------- 设备读写页（2026-12-22）：一条参数一张卡片，能在网格里拖着排 ---------- */
+
+/* 网格：一行三张等大的卡片（列数写在页面的 style 里），卡片之间、上下左右都是 14。
+   排版时不让选中文字（拖着卡片时鼠标会划过别的卡片的名字） */
+.rw-grid {
+  display: grid;
+  align-content: start;
+  user-select: none;
+}
+
+.rw-grid.is-editing {
+  touch-action: none;
+}
+
+/* 一张卡片 124 高（设计稿）：卡头 22、下面是内容；白底、10 的圆角、一道线 */
+.rw-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 124px;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+/* 排版时：描主色的边（把手在卡头右边，页面里画） */
+.rw-tile.is-editing {
+  border-color: var(--color-primary);
+  cursor: grab;
+}
+
+/* 正在拖的那张：原位留一个浅主色底的空位 */
+.rw-tile.is-dragged {
+  background: var(--color-primary-soft);
+  opacity: 0.6;
+}
+
+/* 鼠标指到的那一格（要放进去、或者要和它互换的那张）：主色加粗的边 */
+.rw-tile.is-target,
+.rw-slot.is-target {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* 正在写入的开关卡片：变淡 */
+.rw-tile.is-writing {
+  opacity: 0.6;
+}
+
+/* 跟着鼠标走的那张卡片：浮在最上面，不接鼠标事件 */
+.rw-float {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+.rw-float .rw-tile {
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+
+/* 排版时最后一行空着的格子：虚线的框 */
+.rw-slot {
+  box-sizing: border-box;
+  min-height: 124px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: 10px;
+}
+
+/* ---------- 设备寄存器页、分类管理页（2026-12-22）：分组的清单，表头固定、清单在卡里滚动 ---------- */
+
+.reg-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* 一行寄存器：地址 64、变量名 176、中文名占剩下的、类型 84、当前值 176、一道竖线、写入 280（设计稿，卡片里宽 952） */
+.reg-row {
+  display: grid;
+  grid-template-columns: 64px 176px minmax(120px, 1fr) 84px 176px 1px minmax(280px, 1fr);
+  align-items: center;
+  height: 40px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* 表头：浅灰底、12 的粗体次要色；贴在滚动区的顶上 */
+.reg-head,
+.cat-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--color-alt);
+  border-radius: 6px;
+}
+
+.reg-cell {
+  min-width: 0;
+  padding: 0 12px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* 读写分界：一道竖线 */
+.reg-divider {
+  width: 1px;
+  height: 100%;
+  background: var(--color-line);
+}
+
+/* 二级分类的组头：灰底的一行（箭头、名字、几条、最后一次读取的标签和时刻、这一组自己的"读取"） */
+.reg-group {
+  grid-template-columns: 24px minmax(0, 1fr) auto auto auto auto;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  background: var(--color-page);
+}
+
+.reg-group + .reg-item,
+.reg-group + .reg-reason {
+  border-top: 1px solid var(--color-line);
+}
+
+/* 展开箭头：一级分类、二级分组收起 / 展开用的那一个小按钮 */
+.reg-fold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-fg-secondary);
+  cursor: pointer;
+}
+
+.reg-fold:hover {
+  background: var(--color-alt-hover);
+}
+
+/* 可写的寄存器读到的值：一块浅底的小块，点一下填进写入框 */
+.reg-value {
+  display: inline-block;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-alt);
+  color: var(--color-fg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: copy;
+}
+
+.reg-value:hover {
+  background: var(--color-alt-hover);
+}
+
+.reg-value.is-failed {
+  color: var(--color-danger);
+}
+
+/* 写入失败的原因：接在这一行下面，从"当前值"那一格的文字处写起（前四格让开） */
+.reg-reason {
+  height: 22px;
+  border-bottom: 0;
+}
+
+.reg-reason > .reg-cell-gap {
+  grid-column: 1 / 5;
+}
+
+/* 分类管理的一行：箭头 24、分类占剩下的、用它的寄存器 140、操作 268；二级的往里缩 40 */
+.cat-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 140px minmax(268px, 1fr);
+  align-items: center;
+  height: 40px;
+  padding: 0 0 0 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+.cat-head {
+  padding: 0 12px 0 12px;
+}
+
+.cat-item.is-child {
+  padding-left: 12px;
 }

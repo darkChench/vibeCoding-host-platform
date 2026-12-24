@@ -5,6 +5,7 @@ import { Bell, ChartLine, ChevronRight, History, Inbox, Plug, Plus, Refresh } fr
 import { api } from '../api'
 import type { AlarmRecord, DeviceSummary } from '../api'
 import { EmptyHint, Kpi, PageHeader, StatusTag, type Tone } from '../components/ui'
+import { TablePagination, usePagedRows } from '../components/tableSettings'
 import { useStore } from '../lib/store'
 import { devices } from '../state/devices'
 import { overview, refreshOverview } from '../state/overview'
@@ -20,6 +21,9 @@ import type { PageId } from './registry'
  *   三级  卡片标题、单位、表头
  * 这一页用来看，不用来改，所以没有主操作；"刷新"和快捷入口都是次要样式。
  * 唯一的例外是没有设备的时候：空状态里的"去添加设备"就是那时候的主操作。
+ *
+ * 设备列表每页 10 条（2026-12-20 用户提的，做法同参数配置）：设备多了表格下面一条分页条（10 / 20 / 30 / 100，记在本机），
+ * 一共 10 条以内不画；高度不够时表在卡片里滚动，分页条一直在卡片下面。
  */
 const QUICK_ACTIONS: { page: PageId; name: string; icon: ReactNode }[] = [
   { page: 'serial', name: '设备连接', icon: <Plug /> },
@@ -68,6 +72,8 @@ export function OverviewPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const data = useStore(overview)
   // 设备列表是各处共用的那一份；每次进到这一页重读一遍，别处增删设备之后数字才是新的
   const list = useStore(devices)
+  // 设备列表分页：卡里放当前这一页的行，每页几条记在本机
+  const paging = usePagedRows('overview', list)
   const serial = useStore(serialState)
   const connected = serial?.connected ?? false
   // 连上串口就算在线（和旧界面的算法一致）
@@ -176,15 +182,32 @@ export function OverviewPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             还没有设备：先添加一台设备，才能配置参数和采集数据
           </EmptyHint>
         ) : (
-          <Table<DeviceSummary>
-            rowKey="id"
-            size="small"
-            className="rows-36"
-            columns={columns}
-            dataSource={list}
-            pagination={false}
-            locale={{ emptyText: '正在读取设备列表…' }}
-          />
+          // 卡片包住这一页的行，设备多了翻页（2026-12-20 用户提的，分页条同参数配置）；设备多了在卡片里滚动，
+          // 表头用组件库的 sticky 贴在卡片顶上；分页条在滚动区的外面、卡片里面，始终看得见（一共 10 条以内不画）
+          <>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <div className="table-box">
+                <Table<DeviceSummary>
+                  rowKey="id"
+                  size="small"
+                  className="rows-36"
+                  columns={columns}
+                  dataSource={paging.shown}
+                  pagination={false}
+                  sticky
+                  locale={{ emptyText: '正在读取设备列表…' }}
+                />
+              </div>
+            </div>
+            <TablePagination
+              total={paging.total}
+              page={paging.page}
+              pageSize={paging.pageSize}
+              onPage={paging.setPage}
+              onPageSize={paging.setPageSize}
+              testId="overview-pagination"
+            />
+          </>
         )}
       </Card>
 

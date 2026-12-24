@@ -35,11 +35,13 @@ PARITY_CODES = (0, 1, 2)
 # 日期时间：年、月、日、时、分、秒
 DATETIME_LEN = 6
 
-# 设备基本信息：版本标签是小写字母 a～z（编码成 1～26），版本号 01～10，产品序列号的范围
+# 设备基本信息：版本标签是小写字母 a～z（编码成 1～26），版本号 01～10。
+# 产品序列号在表计 ID 里占 21 位（版本号那个字节的低 5 位 + 两个整字节）：0～2097151 都能编，此外不做范围限制
+# （2026-12-21 用户定的"不做范围限制"：旧界面写的 300001～999999 不合适，他的设备读出来序列号就是 0）
 VERSION_LABELS = [chr(code) for code in range(ord("a"), ord("z") + 1)]
 VERSION_NUMBERS = [f"{number:02d}" for number in range(1, 11)]
-SERIAL_MIN = 300001
-SERIAL_MAX = 999999
+SERIAL_MIN = 0
+SERIAL_MAX = 0x1FFFFF  # 2097151
 
 # 阈值的四个字段：名字 → DI。写入按这个顺序
 THRESHOLD_DIS = {
@@ -94,6 +96,29 @@ def _exchange(transact: Transact, frame: list[int]) -> list[int]:
     return list(response)
 
 
+# Modbus 标准异常码 → 意思。设备收到合法报文但拒绝执行时回"功能码 + 0x80 + 异常码"，
+# 这和报文校验失败（CRC 不对、回包不是预期格式）是两回事，提示里分开说（2026-12-21 用户定的）
+EXCEPTION_TEXTS = {
+    0x01: "非法功能",
+    0x02: "非法数据地址",
+    0x03: "非法数据值",
+    0x04: "从机设备故障",
+    0x05: "从机设备应答（稍后完成）",
+    0x06: "从机设备忙",
+}
+
+
+def _exception_reason(action: str, response: list[int]) -> str:
+    code = response[2] if len(response) >= 3 else 0
+    meaning = EXCEPTION_TEXTS.get(code, "未知异常码")
+    return f"设备拒绝了这次{action}（Modbus 异常 {code:02X}：{meaning}）"
+
+
+def _is_exception_frame(response: list[int]) -> bool:
+    """异常应答帧：功能码带 0x80 标志、CRC 通过。CRC 不对的 frame 留给各处的校验失败提示"""
+    return len(response) >= 5 and bool(response[1] & 0x80) and mp.verify_crc(response)
+
+
 def _request(transact: Transact, slave: int, build, parse, what: str, expect: str) -> tuple[dict, dict]:
     """读一类参数：发请求帧，校验并解析回包。返回 (解析结果, 这一次收发的记录)"""
     frame = build(slave)
@@ -102,6 +127,8 @@ def _request(transact: Transact, slave: int, build, parse, what: str, expect: st
     except GwError as e:
         raise GwError(f"{e.reason}。请检查串口连接和从机地址。",
                       [f"请求  {hex_of(frame)}"]) from None
+    if _is_exception_frame(response):
+        raise GwError(_exception_reason("读取", response), [f"请求  {hex_of(frame)}", f"响应  {hex_of(response)}"])
     parsed = parse(response)
     if parsed is None:
         raise GwError("响应帧解析失败。", [f"请求  {hex_of(frame)}", f"响应  {hex_of(response)}", f"（期望：{expect}）"])
@@ -124,7 +151,11 @@ def _run_steps(transact: Transact, steps: list[tuple]) -> list[dict]:
                 lines.append("请求：" + hex_of(frame))
             if response is not None:
                 lines.append("回包：" + hex_of(response))
-            lines.append(f"已完成 {len(log)} / {len(steps)} 步，后续步骤未执行。")
+            lines.append(f"已完成 {len(log)} / {len(steps)} 步")
+            if log:
+                # 前面的步骤已经写进设备了：设备里现在是"新值 + 旧值"的中间状态，提示里说清楚（2026-12-21 用户定的）
+                lines[-1] += f"（{'、'.join(item['label'] for item in log)}已写入设备）"
+            lines.append("后续步骤未执行。")
             if log:
                 lines.append("报文流水")
                 lines.extend(f"  [{item['label']}] 请求 {item['request']} / 响应 {item['response']}" for item in log)
@@ -138,6 +169,8 @@ def _run_steps(transact: Transact, steps: list[tuple]) -> list[dict]:
             response = _exchange(transact, frame)
         except GwError as e:
             raise failed(e.reason, frame) from None
+        if _is_exception_frame(response):
+            raise failed(_exception_reason("写入", response), frame, response)
         if check(response, frame) is None:
             raise failed("回包校验失败（FC/CRC 不通过）", frame, response)
         try:
@@ -184,16 +217,19 @@ def read_comm(transact: Transact, slave: int) -> dict:
 
 
 def write_comm(transact: Transact, slave: int, addr: int, baud_code: int, parity_code: int,
-               when: list[int], set_baudrate: Callable[[int], bool] | None = None) -> dict:
+               when: list[int], set_baudrate: Callable[[int], bool] | None = None,
+               baud_rates: dict[int, int] | None = None) -> dict:
     """分四步写入：波特率 → 奇偶校验位 → 日期时间 → 通信地址。
 
     帧里的从机地址是设备现在的地址（slave），写进去的通信地址是想要它变成的地址（addr）。
     set_baudrate：波特率那一步成功后，把上位机这一端的波特率也换过去（返回是否成功）。
+    baud_rates：编码 → 波特率的全表（国网配置页用户自己加的也算进来，2026-12-22 加的）；不给就只有标准的四项。
     """
     if not isinstance(addr, int) or isinstance(addr, bool) or not 1 <= addr <= 247:
         raise ValueError("通信地址必须是 1 到 247 之间的整数")
-    if baud_code not in BAUD_RATE_OF:
-        raise ValueError("波特率代码必须是 0 / 1 / 2 / 3")
+    rates = BAUD_RATE_OF if baud_rates is None else baud_rates
+    if baud_code not in rates:
+        raise ValueError("波特率代码必须是 " + " / ".join(str(code) for code in sorted(rates)))
     if parity_code not in PARITY_CODES:
         raise ValueError("奇偶校验位代码必须是 0 / 1 / 2")
     if not isinstance(when, (list, tuple)) or len(when) != DATETIME_LEN:
@@ -206,7 +242,7 @@ def write_comm(transact: Transact, slave: int, addr: int, baud_code: int, parity
     def switch_baudrate(frame, response):
         if set_baudrate is None:
             return
-        rate = BAUD_RATE_OF[baud_code]
+        rate = rates[baud_code]
         if not set_baudrate(rate):
             raise GwError(f"切换串口波特率到 {rate} 失败")
 
@@ -241,8 +277,9 @@ def encode_meter_id(vendor_hex: str, ver_label: str, ver_num: str, serial: int) 
     if ver_num not in VERSION_NUMBERS:
         raise ValueError("版本号要是 01 到 10")
     number = int(ver_num)
-    if not SERIAL_MIN <= serial <= SERIAL_MAX:
-        raise ValueError(f"产品序列号要在 {SERIAL_MIN} 到 {SERIAL_MAX} 之间")
+    # 只查表计 ID 放不放得下（序列号占 21 位）：放不下的数编进去会丢高位，读回来就不是原来那个了
+    if not isinstance(serial, int) or isinstance(serial, bool) or not SERIAL_MIN <= serial <= SERIAL_MAX:
+        raise ValueError(f"产品序列号要在 {SERIAL_MIN} 到 {SERIAL_MAX} 之间的整数（表计 ID 里只留了这么多位）")
     data = [
         (vendor_code >> 8) & 0xFF,
         vendor_code & 0xFF,
@@ -256,7 +293,13 @@ def encode_meter_id(vendor_hex: str, ver_label: str, ver_num: str, serial: int) 
 
 
 def decode_meter_id(data: list[int]) -> dict:
-    """表计 ID 的 6 个字节 → 厂商代码、版本标签、版本号、产品序列号"""
+    """表计 ID 的 6 个字节 → 厂商代码、版本标签、版本号、产品序列号。
+
+    序列号照实返回（2026-12-20 改的）：原来夹到 300001～999999 里，设备里的序列号不在范围里时被夹成了 300001，
+    界面拿夹过的值重算表计 ID，就和设备里的对不上（用户的设备表计 ID 是 C1C408200000、序列号是 0，
+    表单上却成了 C1C4082493E1）。2026-12-21 起序列号不再有范围限制，读写都只受表计 ID 的 21 位限制（encode_meter_id）。
+    版本标签、版本号超出生成规则的（标签不是 1～26、版本号不是 1～10）在界面的下拉框里表示不出来，仍然退回 a / 01。
+    """
     vendor_code = (data[0] << 8) | data[1]
     label_value = data[2] >> 3  # 1～26
     number = ((data[2] & 0x07) << 3) | (data[3] >> 5)
@@ -265,7 +308,7 @@ def decode_meter_id(data: list[int]) -> dict:
         "vendor_hex": f"{data[0]:02X}{data[1]:02X}",
         "ver_label": chr(label_value + 96) if 1 <= label_value <= 26 else "a",
         "ver_num": f"{number:02d}" if number in range(1, 11) else "01",
-        "serial": max(SERIAL_MIN, min(SERIAL_MAX, serial)),
+        "serial": serial,
         "meter_id_d": f"{vendor_code:05d}-{chr(label_value + 96)}-{number:02d}-{serial:07d}",
     }
 

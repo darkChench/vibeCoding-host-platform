@@ -19,12 +19,15 @@ export function GwCard({
   title,
   tag,
   extra,
+  toolbar,
   children,
 }: {
   title: string
   tag: ReactNode
-  /** 卡头右边的操作（更新时间、读取、写入……），互相之间隔 8 */
-  extra: ReactNode
+  /** 卡头右边的操作（更新时间、读取、写入……），互相之间隔 8；实时两张卡片不传（操作都在下面的工具行上） */
+  extra?: ReactNode
+  /** 卡头下面、内容上面的一行（实时两张卡片的"采集频率、读取、自动采集"，2026-12-21）：靠右，和卡头、内容各隔 12 */
+  toolbar?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -38,6 +41,7 @@ export function GwCard({
       }
       extra={extra}
     >
+      {toolbar && <div className="gw-toolbar">{toolbar}</div>}
       {children}
     </Card>
   )

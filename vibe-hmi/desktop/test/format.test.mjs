@@ -1,8 +1,8 @@
-// 字节数、运行时长怎么写成给人看的字（lib/format.ts）的单元测试。
+// 字节数、运行时长、读数怎么写成给人看的字（lib/format.ts）的单元测试。
 // 在 vibe-hmi/desktop 下：npm test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatBytes, formatUptime } from '../src/renderer/src/lib/format.ts'
+import { formatBytes, formatUptime, valueText } from '../src/renderer/src/lib/format.ts'
 
 test('字节数：不到 1 K 写 B，往上按 1024 进位，百以上不带小数', () => {
   assert.equal(formatBytes(0), '0 B')
@@ -27,4 +27,19 @@ test('运行时长：时、分、秒各两位；满一天前面加天数', () =>
   assert.equal(formatUptime(0), '00:00:00')
   assert.equal(formatUptime(((3 * 60 + 5) * 60 + 9) * 1000), '03:05:09')
   assert.equal(formatUptime(-5), '00:00:00')
+})
+
+test('读数：数值按小数位、后面跟单位（单位是 "-" 或空的不跟）；文字原样给；没读到是 --', () => {
+  assert.equal(valueText(1.5, 2, 'MPa'), '1.50 MPa')
+  assert.equal(valueText(12, 0, '-'), '12')
+  assert.equal(valueText(12, 0, ''), '12')
+  assert.equal(valueText(12, 0, null), '12')
+  assert.equal(valueText(1000, 0, 'ms'), '1000 ms')
+  // 字节串的值是后台给的一段文字
+  assert.equal(valueText('C1 C4 08 20', 0, ''), 'C1 C4 08 20')
+  // 设备给的 NaN 这些后台写成了文字，照实显示
+  assert.equal(valueText('NaN', 4, 'MPa'), 'NaN')  // 文字原样给，不再跟单位（字节串也是这样）
+  assert.equal(valueText(NaN, 4, ''), 'NaN')
+  assert.equal(valueText(null, 1), '--')
+  assert.equal(valueText(undefined, 1), '--')
 })

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type Key } from 'react'
-import { Button, Form, Input, Table } from 'antd'
+import { Button, Form, Table } from 'antd'
 import type { TableProps } from 'antd'
 import { api } from '../api'
 import type { RegmgrConfig, RegmgrImportResult, RegmgrItem, RegmgrProduct } from '../api'
@@ -8,6 +8,8 @@ import { Check, ChevronLeft, CircleCheck, Download, Inbox, Plug, Save, X } from 
 import { EmptyHint, StatusTag } from '../components/ui'
 import { useFeedback } from '../lib/feedback'
 import { errorText } from '../lib/hmi'
+import { typeName } from '../lib/format'
+import { RegmgrSettingsFields, type RegmgrSettingsForm } from './RegmgrSettingsFields'
 
 /**
  * "从寄存器管理系统导入参数"的对话框（2026-12-16 加的）。寄存器管理系统（局域网里的网页服务）里每个产品名下
@@ -24,16 +26,7 @@ import { errorText } from '../lib/hmi'
  * 只在打开的时候才挂上（ParamsPage 里按条件渲染），关掉就卸载。
  */
 
-/** 第一次填连接设置时，服务器地址先替他填好 */
-const DEFAULT_SERVER_URL = 'http://192.168.0.188:8080'
-
 type Busy = '' | 'test' | 'save' | 'products' | 'registers' | 'import'
-
-interface SettingsForm {
-  server_url: string
-  username: string
-  password: string
-}
 
 const rowKey = (row: RegmgrItem): string => String(row.register.id)
 const productKey = (row: RegmgrProduct): string => String(row.id)
@@ -122,7 +115,7 @@ const registerColumns: TableProps<RegmgrItem>['columns'] = [
     key: 'type',
     width: 76,
     onCell: muted,
-    render: (_, row) => <span className="font-mono">{row.param?.type ?? row.register.type}</span>,
+    render: (_, row) => <span className="font-mono">{typeName(row.param?.type ?? row.register.type)}</span>,
   },
   { title: '读写', key: 'access', width: 52, onCell: muted, render: (_, row) => row.param?.access ?? '—' },
   { title: '单位', key: 'unit', width: 64, ellipsis: true, onCell: muted, render: (_, row) => row.param?.unit ?? '—' },
@@ -177,7 +170,7 @@ export function RegmgrImportDialog({
   toast.current = message
   const close = useRef(onClose)
   close.current = onClose
-  const [form] = Form.useForm<SettingsForm>()
+  const [form] = Form.useForm<RegmgrSettingsForm>()
   const [config, setConfig] = useState<RegmgrConfig | null>(null)
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState<Busy>('')
@@ -234,7 +227,7 @@ export function RegmgrImportDialog({
     setEditing(true)
   }
 
-  async function saveSettings(values: SettingsForm): Promise<void> {
+  async function saveSettings(values: RegmgrSettingsForm): Promise<void> {
     setBusy('save')
     try {
       const saved = await api.regmgr.configSave({
@@ -255,7 +248,7 @@ export function RegmgrImportDialog({
 
   /** 用表单里填的（密码留空就是保存过的）登录一次看通不通；结果另弹一个框说（和模型配置的"测试连接"一样） */
   async function testSettings(): Promise<void> {
-    let values: SettingsForm
+    let values: RegmgrSettingsForm
     try {
       values = await form.validateFields()
     } catch {
@@ -406,61 +399,8 @@ export function RegmgrImportDialog({
       {error && <DialogBanner tone="danger">{error}</DialogBanner>}
       {editing ? (
         <>
-          <p>先填寄存器管理系统的连接设置。密码只存在这台电脑上，保存后不显示明文。</p>
-          {/* 标签 88 宽、控件 36 高，一行一个（和"按时间段清理"那个框一样的排法）；表单只在连接设置这一种样子里挂着，
-              每次进来重新按保存过的设置填一遍，密码框是空的 */}
-          <Form
-            form={form}
-            requiredMark={false}
-            initialValues={{ server_url: config?.server_url || DEFAULT_SERVER_URL, username: config?.username ?? '', password: '' }}
-            onFinish={(values) => void saveSettings(values)}
-          >
-            <div className="flex flex-col gap-2">
-              <div className="flex items-start gap-2">
-                <span className="w-[88px] shrink-0 leading-9">服务器地址</span>
-                <Form.Item
-                  name="server_url"
-                  className="min-w-0 flex-1 mb-0!"
-                  rules={[
-                    { required: true, whitespace: true, message: '请填写服务器地址' },
-                    { pattern: /^https?:\/\//i, message: '必须以 http:// 或 https:// 开头' },
-                  ]}
-                >
-                  <Input aria-label="服务器地址" placeholder={DEFAULT_SERVER_URL} />
-                </Form.Item>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="w-[88px] shrink-0 leading-9">用户名</span>
-                <Form.Item
-                  name="username"
-                  className="min-w-0 flex-1 mb-0!"
-                  rules={[{ required: true, whitespace: true, message: '请填写用户名' }]}
-                >
-                  <Input aria-label="用户名" autoComplete="off" />
-                </Form.Item>
-              </div>
-              <div className="flex items-start gap-2">
-                <span className="w-[88px] shrink-0 leading-9">密码</span>
-                <Form.Item
-                  name="password"
-                  className="min-w-0 flex-1 mb-0!"
-                  // 保存过密码的可以留空（就是不改）；从来没存过的必须填
-                  rules={[
-                    {
-                      validator: (_, value: string) =>
-                        value || config?.has_password ? Promise.resolve() : Promise.reject(new Error('请填写密码')),
-                    },
-                  ]}
-                >
-                  <Input.Password
-                    aria-label="密码"
-                    autoComplete="new-password"
-                    placeholder={config?.has_password ? `已保存（${config.password_masked}），留空就是不改` : ''}
-                  />
-                </Form.Item>
-              </div>
-            </div>
-          </Form>
+          {/* 连接设置的三个字段在 RegmgrSettingsFields 里（设备寄存器页、分类管理页也用同一份） */}
+          <RegmgrSettingsFields form={form} config={config} onFinish={(values) => void saveSettings(values)} />
         </>
       ) : product ? (
         <>

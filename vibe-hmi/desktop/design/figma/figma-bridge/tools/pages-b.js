@@ -69,11 +69,12 @@ function statusPolicy() {
 
 // 卡头的操作:新增、关联(2026-12-14 加的:从别的设备把已有的参数关联过来)、编辑、删除、上移下移、分类筛选。
 // 分类筛选的标签并进了下拉框——卡头多了一个按钮,带着标签放不下
-const paramTools = () => [
+// filter:卡头的分类筛选选了什么(不写是"全部分类";2026-12-22"开关参数"那一帧只看"配置参数")
+const paramTools = (filter) => [
   Button('新增参数', { kind: 'secondary', size: 'sm', icon: 'plus' }), Button('关联参数', { kind: 'secondary', size: 'sm', icon: 'link' }),
   Button('编辑勾选', { kind: 'secondary', size: 'sm', icon: 'pencil' }), Button('删除勾选', { kind: 'dangerGhost', size: 'sm', icon: 'trash' }),
   Button('上移', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }), Button('下移', { kind: 'ghost', size: 'sm', icon: 'arrowDown' }),
-  Select('全部分类', { w: 112, name: '分类筛选' }),
+  Select(filter || '全部分类', { w: 112, name: '分类筛选' }),
 ];
 // 参数表:参数名那一格比别的列宽(放得下用户配置里最长的名字,如 snpm602b_press);说明占剩下的。
 // 2026-12-15 起名字后面不再带"关联 N 台"的标签(用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选"),列宽没动
@@ -93,25 +94,31 @@ const PARAM_COLUMNS_DRAG = [
   { title: '类型', w: 80, mono: true }, { title: '权限', w: 52 }, { title: '单位', w: 63 }, { title: '小数', w: 49, align: 'right' },
   { title: '范围', w: 113 }, { title: '说明', w: 101 },
 ];
+// "开关参数"那一帧用的列宽(变送器1 的这张表拖过列宽、记在本机:显示名和说明加宽)。十列加勾选列还是 952
+const PARAM_COLUMNS_P2 = [
+  { title: '参数名', w: 140, mono: true }, { title: '显示名', w: 162 }, { title: '地址', w: 72, mono: true }, { title: '分类', w: 80 },
+  { title: '类型', w: 80, mono: true }, { title: '权限', w: 57 }, { title: '单位', w: 60 }, { title: '小数', w: 53, align: 'right' },
+  { title: '范围', w: 72 }, { title: '说明', w: 132 },
+];
 // 一条参数(data.js 里 PARAMS 那样的数组)变成表里的一行
 const paramRow = (p) => [p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9]];
 // 变送器2(新加的那台)自己的三条(关联了 pressure、temperature、P20 之后再加的):1006 被 density 占着、SO2 和变送器1 的重名。
 // 多压力传感器设备(离线的那台)上的八条:都是用户配置里的真值,名字比变送器1 的长——挑选框的列宽是照它们量的(和界面一样)。
 // "关联之后""被占用"两帧和挑选框里用
 const OWN2 = [
-  ['density', '密度', '1006', '采样参数', 'float32', '只读', 'kg/m3', '3', '', ''],
+  ['density', '密度', '1006', '采样参数', 'float', '只读', 'kg/m3', '3', '', ''],
   ['relay', '继电器', '1012', '配置参数', 'uint16', '读写', '-', '0', '', ''],
-  ['SO2', '二氧化硫', '1050', '采样参数', 'float32', '只读', 'ppm', '4', '', ''],
+  ['SO2', '二氧化硫', '1050', '采样参数', 'float', '只读', 'ppm', '4', '', ''],
 ];
 const OTHER = [
-  ['MPM3808_press', 'MPM3808压力', '1300', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
-  ['MPM3808_temp', 'MPM3808温度', '1302', '采样参数', 'float32', '只读', '℃', '2', '', ''],
-  ['snpm602b_press', 'snpm602b压力', '1304', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
-  ['snpm602b_temp', 'snpm602b温度', '1306', '采样参数', 'float32', '只读', '℃', '2', '', ''],
-  ['cps121_press', 'cps121压力', '1308', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
-  ['cps121_temp', 'cps121温度', '1310', '采样参数', 'float32', '只读', '℃', '2', '', ''],
-  ['scce_press', 'scce压力', '1312', '采样参数', 'float32', '只读', 'Mpa', '4', '', ''],
-  ['scce_temp', 'scce温度', '1314', '采样参数', 'float32', '只读', '℃', '2', '', ''],
+  ['MPM3808_press', 'MPM3808压力', '1300', '采样参数', 'float', '只读', 'Mpa', '4', '', ''],
+  ['MPM3808_temp', 'MPM3808温度', '1302', '采样参数', 'float', '只读', '℃', '2', '', ''],
+  ['snpm602b_press', 'snpm602b压力', '1304', '采样参数', 'float', '只读', 'Mpa', '4', '', ''],
+  ['snpm602b_temp', 'snpm602b温度', '1306', '采样参数', 'float', '只读', '℃', '2', '', ''],
+  ['cps121_press', 'cps121压力', '1308', '采样参数', 'float', '只读', 'Mpa', '4', '', ''],
+  ['cps121_temp', 'cps121温度', '1310', '采样参数', 'float', '只读', '℃', '2', '', ''],
+  ['scce_press', 'scce压力', '1312', '采样参数', 'float', '只读', 'Mpa', '4', '', ''],
+  ['scce_temp', 'scce温度', '1314', '采样参数', 'float', '只读', '℃', '2', '', ''],
 ];
 // 变送器2 关联之后表里的六行:前三条是从变送器1 关联来的
 const ROWS2 = PARAMS.slice(0, 3).map(paramRow).concat(OWN2.map(paramRow));
@@ -122,22 +129,26 @@ const PARAMS_MORE = [
   ['device_addr', '设备地址', '1018', '配置参数', 'uint16', '读写', '-', '0', '1 ~ 247', ''],
   ['preheat_ok', '所有通道预热成功状态', '1020', '状态参数', 'uint16', '只读', '-', '0', '', '状态展示选了"是"'],
   ['relay', '继电器', '1022', '配置参数', 'uint16', '读写', '-', '0', '', ''],
-  ['flow', '流量', '1024', '采样参数', 'float32', '只读', 'm3/h', '2', '', ''],
-  ['tank_level', '罐位', '1026', '采样参数', 'float32', '只读', 'mm', '1', '', ''],
-  ['backup_pressure', '备用压力', '1028', '采样参数', 'float32', '只读', 'MPa', '4', '', ''],
+  ['flow', '流量', '1024', '采样参数', 'float', '只读', 'm3/h', '2', '', ''],
+  ['tank_level', '罐位', '1026', '采样参数', 'float', '只读', 'mm', '1', '', ''],
+  ['backup_pressure', '备用压力', '1028', '采样参数', 'float', '只读', 'MPa', '4', '', ''],
 ];
 // 第 1 页的十行:默认列宽下那条长显示名被截断(格子里的文字不折行、超出截断),拖宽之后露出来
 const LONG_NAME = PARAMS_MORE[2][1];
 const pageOne = (label) => PARAMS.map(paramRow).concat(PARAMS_MORE.map((p) => paramRow(p.slice(0, 1).concat([label], p.slice(2))))).slice(0, 10);
 const PARAMS_PAGED = pageOne(LONG_NAME.slice(0, 5) + '…');
 const PARAMS_PAGED_WIDE = pageOne(LONG_NAME);
+// 2026-12-22「设备读写」(page-rw.js)的示例:变送器1 上新加的一条开关型参数(只有 0 / 1 两个值),排在最后(变送器1 现在 16 条)。
+// "开关参数"那一帧用卡头的分类筛选只看"配置参数",表里是继电器和它两条
+const PUMP = ['pumpSwitch', '循环泵控制开关', '1030', '配置参数', 'uint16', '读写', '-', '0', '0 ~ 1', '1 启动，0 停止'];
+const PUMP_ROWS = [paramRow(PARAMS_MORE[3]), paramRow(PUMP)];
 // 拖列宽时两道线的坐标(帧的 overlay 用绝对坐标;2026-12-16 晚上推上去之后在 Figma 里量的,和预演差 1 ～ 6):表格左缘 285、勾选列 44、
 // 参数名 153、显示名 156 → 右缘 638;表头从 193 起,表格底边 598(十行都在)
 const PARAM_GUIDE_X = 638;
 const PARAM_TABLE = { top: 193, bottom: 598 };
 
 const listCard = (rows, o = {}) => Card({
-  title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'), extra: paramTools(),
+  title: 'Modbus RTU 参数定义', tag: Tag('已同步', 'success'), extra: paramTools(o.filter),
   // 空态里的两个都是次要按钮:这一页的主按钮是表单的"保存定义"
   children: [o.empty
     ? L.Empty('「变送器2」还没有参数', { h: 'hug', button: Row([Button('从其他设备关联参数', { icon: 'link' }), Button('自己新增一条', { icon: 'plus' })], { name: '空态操作', gap: 8 }) })
@@ -146,21 +157,32 @@ const listCard = (rows, o = {}) => Card({
     // 构建器把它画成一个默认 100 高的空画框——卡片下面多出一块空白、分页条没出来
     o.pagination ? Pagination(o.pagination) : null],
 });
-const formRow = (items) => fields(items.map(([label, control]) => stacked(label, control)));
+// 一行字段:每格一样宽;[字段, 2] 的那一格占两格(2026-12-22 说明挪过来时占两格)
+const formGrid = (cells) => Row(cells.map(([item, grow]) => Col([item], { w: 'fill', ...(grow ? { grow } : {}) })), { name: '一行字段', w: 'fill', gap: 16 });
+const formRow = (items) => formGrid(items.map(([label, control]) => [stacked(label, control)]));
 const filled = (value) => Input(value, { w: 'fill' });
 const blankRows = [
   formRow([['参数名', ph('如：temperature')], ['显示名', ph('如：温度')], ['Modbus 地址', ph('0x0000 或 4096')], ['参数分类', pick('采样参数')]]),
-  formRow([['数据类型', pick('uint16')], ['访问权限', pick('只读')], ['单位', ph('如：℃')], ['小数位数', ph('0')]]),
-  // 第三行右边两个是"画在哪":曲线展示(实时监控的趋势区)、状态展示(实时监控页"状态监测"一栏的红灯 / 绿灯,2026-12-15 加的);说明独占第四行
-  formRow([['最小值', ph('可不填')], ['最大值', ph('可不填')], ['曲线展示', pick('否')], ['状态展示', pick('否')]]),
-  formRow([['说明', ph('可选')]]),
+  formRow([['数据类型', pick('uint16')], ['访问权限', pick('只读')], ['单位', ph('如：℃；没有单位可留空')], ['小数位数', ph('0')]]),
+  // 第三行是"画在哪"的四个下拉:曲线展示(实时监控的趋势区)、状态展示(实时监控页"状态监测"一栏的红灯 / 绿灯,2026-12-15 加的)、
+  // 按钮展示和关联到设备读写(2026-12-22 加的,「设备读写」页用:关联到设备读写选"是"的才出现在那一页,按钮展示选"是"的在那边画成开关)。
+  // 为了放它们,最小值、最大值和说明挪到第四行(说明占两格),表单不变高
+  formRow([['曲线展示', pick('否')], ['状态展示', pick('否')], ['按钮展示', pick('否')], ['关联到设备读写', pick('否')]]),
+  formGrid([[stacked('最小值', ph('可不填'))], [stacked('最大值', ph('可不填'))], [stacked('说明', ph('可选')), 2]]),
 ];
 // 编辑 pressure(从变送器1 关联来的那一条)时表单里的值
 const editRows = [
   formRow([['参数名', Input('pressure', { w: 'fill', mono: true })], ['显示名', filled('压力')], ['Modbus 地址', Input('1000', { w: 'fill', mono: true })], ['参数分类', pick('采样参数')]]),
-  formRow([['数据类型', pick('float32')], ['访问权限', pick('只读')], ['单位', filled('MPa')], ['小数位数', filled('4')]]),
-  formRow([['最小值', filled('-1.0')], ['最大值', filled('1.0')], ['曲线展示', pick('是')], ['状态展示', pick('否')]]),
-  formRow([['说明', ph('可选')]]),
+  formRow([['数据类型', pick('float')], ['访问权限', pick('只读')], ['单位', filled('MPa')], ['小数位数', filled('4')]]),
+  formRow([['曲线展示', pick('是')], ['状态展示', pick('否')], ['按钮展示', pick('否')], ['关联到设备读写', pick('否')]]),
+  formGrid([[stacked('最小值', filled('-1.0'))], [stacked('最大值', filled('1.0'))], [stacked('说明', ph('可选')), 2]]),
+];
+// 编辑它时表单里的值:"按钮展示""关联到设备读写"都是"是"
+const pumpRows = [
+  formRow([['参数名', Input('pumpSwitch', { w: 'fill', mono: true })], ['显示名', filled('循环泵控制开关')], ['Modbus 地址', Input('1030', { w: 'fill', mono: true })], ['参数分类', pick('配置参数')]]),
+  formRow([['数据类型', pick('uint16')], ['访问权限', pick('读写')], ['单位', filled('-')], ['小数位数', filled('0')]]),
+  formRow([['曲线展示', pick('否')], ['状态展示', pick('否')], ['按钮展示', pick('是')], ['关联到设备读写', pick('是')]]),
+  formGrid([[stacked('最小值', filled('0'))], [stacked('最大值', filled('1'))], [stacked('说明', filled('1 启动，0 停止')), 2]]),
 ];
 const formCard = (o = {}) => Card({
   title: o.title || '新增参数', tag: o.tags ? Row(o.tags, { name: '标签', gap: 8 }) : Tag('表单'), subtitle: o.subtitle, gap: 12,
@@ -291,8 +313,8 @@ const REG_COLUMNS = [
 ];
 const REG_MONO = [true, true, false, true, false, false, false];
 const REGISTERS = [
-  ['2', 'backup_pressure', '备用压力', 'float32', '只读', '无', '采样参数', '地址已被参数「pressure」占用'],
-  ['100', 'oil_temp', '油温', 'float32', '只读', '℃', '采样参数', ''],
+  ['2', 'backup_pressure', '备用压力', 'float', '只读', '无', '采样参数', '地址已被参数「pressure」占用'],
+  ['100', 'oil_temp', '油温', 'float', '只读', '℃', '采样参数', ''],
   ['102', 'load_rate', '—', 'uint16', '只读', '无', '采样参数', ''],
   ['104', 'set_point', '设定值', 'int16', '读写', 'kV', '配置参数', ''],
   ['106', 'big_count', '大计数', 'int32', '只读', '无', '采样参数', ''],
@@ -321,7 +343,7 @@ function params() {
   return spec('P06_params', '06 参数配置', [
     paramsPage({
       name: '06_参数配置', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
-      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了"关联参数"(从别的设备把已有的参数关联过来，见后面四帧);表里不带"关联 N 台"的标签(2026-12-15 用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选")。表单第三行多了"状态展示"(2026-12-15 新加,默认"否"):选"是"的参数在实时监控页的"状态监测"一栏里按读数 0 / 1 画成红灯 / 绿灯;"说明"挪到第四行、独占一行。分类筛选的标签并进了下拉框。这一帧画的是实时监控开着采样时切过来的样子:导航栏"实时监控"是绿色的"采集中"——2026-12-15 起离开实时监控采样不再停。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。',
+      note: '上面是参数表(十列，勾一行编辑、勾几行删除，上下移调顺序)，下面是新增表单，一行放四个字段。地址、范围都是设备手册里的真值。2026-12-14 起卡头多了"关联参数"(从别的设备把已有的参数关联过来，见后面四帧);表里不带"关联 N 台"的标签(2026-12-15 用户去掉的;要看一条参数关联着哪几台,勾上点"编辑勾选")。表单第三行多了"状态展示"(2026-12-15 新加,默认"否"):选"是"的参数在实时监控页的"状态监测"一栏里按读数 0 / 1 画成红灯 / 绿灯;2026-12-22 起第三行是四个"画在哪"的下拉(又多了"按钮展示""关联到设备读写",给「设备读写」页用,见最后一帧),最小值、最大值和说明挪到第四行。分类筛选的标签并进了下拉框。这一帧画的是实时监控开着采样时切过来的样子:导航栏"实时监控"是绿色的"采集中"——2026-12-15 起离开实时监控采样不再停。变送器1 有八条参数,表就画八行,下面的表单被窗口底边裁掉一截(界面上是整页滚动)。',
       body: [
         listCard(PARAMS.map(paramRow), { checked: [0] }),
         formCard(),
@@ -371,6 +393,11 @@ function params() {
       body: [listCard(PARAMS_PAGED_WIDE, { columns: PARAM_COLUMNS_DRAG, pagination: { total: 15, page: 1, pages: [1, 2] } }), formCard()],
       // 浮层要当 Page 的选项传:挂在节点上的 overlay 构建器不认(第一遍推上去两道线没画出来)
       overlay: ResizeLines(PARAM_GUIDE_X, PARAM_TABLE.top, PARAM_TABLE.bottom),
+    }),
+    paramsPage({
+      name: '06_参数配置.开关参数', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '2026-12-22 用户新提的「设备读写」页(page-rw.js 的 15):新增 / 编辑参数的表单多了两个下拉——"按钮展示"和"关联到设备读写",和"曲线展示""状态展示"并排在第三行(都是"这条参数画在哪");最小值、最大值和说明挪到第四行(说明占两格),表单不变高。"关联到设备读写"选"是"的参数出现在设备读写页;"按钮展示"选"是"的在那边画成开关(给只有 0 / 1 两个值的参数用,比如循环泵控制开关)——选"是"时"关联到设备读写"自动变成"是",把"关联到设备读写"改回"否","按钮展示"也回到"否"。参数表里不列这两项(表已经有十列);要看哪几条关联到了设备读写,去那一页看。这一帧用卡头的分类筛选只看"配置参数"(变送器1 现在 16 条,筛出来两条:继电器和新加的"循环泵控制开关"),勾上它点"编辑勾选"。',
+      body: [listCard(PUMP_ROWS, { checked: [1], filter: '配置参数', columns: PARAM_COLUMNS_P2 }), formCard({ title: '编辑参数：pumpSwitch', rows: pumpRows, buttons: [Button('保存定义', { kind: 'primary', icon: 'save' }), Button('取消修改', { kind: 'ghost' })] })],
     }),
   ]);
 }

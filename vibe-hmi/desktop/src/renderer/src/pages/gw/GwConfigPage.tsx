@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, DatePicker, Form, Input, InputNumber, Select } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
-import { CircleCheck, CircleDashed, CircleX, Pause, Play, TriangleAlert } from '../../components/icons'
+import { CircleCheck, CircleDashed, CircleX, Pause, Play, Plus, Trash2 } from '../../components/icons'
 
 import { api } from '../../api'
-import type { GwCommValues, GwDeviceValues, GwFailure, GwRealtime, GwSensorStatus, GwThresholds } from '../../api'
+import type {
+  GwBaudOption,
+  GwCommValues,
+  GwFailure,
+  GwRealtime,
+  GwSensorStatus,
+  GwThresholds,
+} from '../../api'
 import { DeviceSelect } from '../../components/DeviceSelect'
-import { ControlLabel, Metric, PageHeader, StatusTag } from '../../components/ui'
+import { Dialog, DialogBanner } from '../../components/Dialog'
+import { ControlLabel, Metric, PageHeader, StatusTag, type Tone } from '../../components/ui'
+import { clampRateValue, FREQ_UNITS, minRateValue, rateMs, type CollectRate } from '../../lib/collectRate'
 import { useFeedback } from '../../lib/feedback'
 import { errorText } from '../../lib/hmi'
 import { useStore } from '../../lib/store'
+import { collectRates, setCollectRate, type CollectCard } from '../../state/gwCollect'
 import { currentDevice, devices, setCurrentDevice } from '../../state/devices'
 import { refreshOverview } from '../../state/overview'
 import { serialState } from '../../state/serial'
@@ -21,32 +31,146 @@ import { GwCard, GwTag, ReadButton, WriteButton, useDialogs } from './shared'
  *
  * 内容的档次：
  *   一级  每张可写的卡片（通信标识、基本信息、阈值）有一个"写入"——这张卡片里唯一的主操作
- *   二级  "读取"、"自动采集"
- *   三级  状态标签（已同步 / 未同步、已采集 / 未采集）和更新时间
+ *   二级  实时两张卡片卡头下面的一行：采集频率、读取、自动采集（2026-12-21 起采集频率挪到"读取"前面、同一行）
+ *   三级  状态标签（读取成功 / 读取失败 / 写入成功 / 写入失败、已采集 / 未采集）和更新时间
  *
- * 每张卡片自己记"表单和设备里的是不是一样"：改了任何一个字段就是"未同步"，读或写成功之后才是"已同步"。
- * 读和写的结果都用对话框显示，里面有请求和响应的报文——现场排错要靠它，这一点沿用旧界面。
- * 和旧界面不同的两处：写入之前先弹一次确认（改通信地址、波特率写错了设备就联系不上了）；
+ * 每张可写的卡片右上角的标签是最后一次读或写的结果（2026-12-20 用户提的，原来写的是"已同步 / 未同步"）：
+ * 刚进页面是灰色的"未读取"，改了任何一个字段是黄色的"已修改"，读或写之后是成功（绿）或失败（红）。
+ * 读和写成功后不弹框（2026-12-21 用户定的：结果看右上角的标签），写入前也不再确认（同天定的，三张表都直接写）；
+ * 失败才弹框，里面带着原因和报文流水——现场排错要靠它，这一点沿用旧界面。串口没连接时点写入仍是先看预览、不写。
+ * 表计 ID（H / D）可以直接改（2026-12-21 用户定的）：改完拆回厂商代码、版本标签、版本号、产品序列号四个字段再写（拆解在输入时就做，
+ * 拆不开的边输边标红）；聚焦时可以停在空框（想先清空再粘贴自己的内容，12-21 中午定的），点到别处才回到按字段算的；
+ * 读了或写了之后两个框回到设备里的值。
  * 还没读过传感器状态时显示"未采集"（旧界面默认显示红色的"异常"）。
+ *
+ * 自动采集按"采集频率"读（数值 + 单位，默认 1 s，最小 100 ms；lib/collectRate.ts），两张实时卡片各管各的。
+ * 波特率下拉能自己加（2026-12-22 上午用户提的）：每一项写"编码（波特率X）"，用户加的带"自定义"标签、能删
+ * （设备正在用的不能删），最下面一行"添加自定义波特率…"。记在这台电脑上（后台 config/gw_baud.json）。
  */
 
-/** 波特率代码 → 显示 */
-const BAUD_RATES = [
-  { value: 0, label: '2400' },
-  { value: 1, label: '4800' },
-  { value: 2, label: '9600' },
-  { value: 3, label: '19200' },
+/**
+ * 波特率下拉的选项：标准的四项 + 用户自己加的（2026-12-22 上午用户提的"表计通信标识的波特率新增 4（波特率 115200）
+ * 作为用户扩展"）。进页面时问后台要全表（gw.baud_options）；标准的四项写在这里是没问到之前的底。
+ * 每一项都写出编码：写进设备的是编码，光写 9600 看不出是哪个
+ */
+const STANDARD_BAUDS: GwBaudOption[] = [
+  { code: 0, rate: 2400, custom: false },
+  { code: 1, rate: 4800, custom: false },
+  { code: 2, rate: 9600, custom: false },
+  { code: 3, rate: 19200, custom: false },
 ]
+
+/** 下拉里、待写入的明细里一项的文字：编码（波特率X）；设备读回来一个表里没有的代码时写明认不出 */
+function baudText(item: GwBaudOption | undefined, code: number): string {
+  return item ? `${code}（波特率${item.rate}）` : `${code}（未知波特率）`
+}
+
+/** 下拉里的一项（antd 的选项带着自己那几样） */
+interface BaudChoice {
+  value: number
+  label: string
+  custom: boolean
+}
+
+/**
+ * "添加自定义波特率"的框（设计稿 07_国网配置.波特率.添加）：编码（0～255，不能和已有的重复）、波特率（串口支持的整数）。
+ * 写进设备的是编码；写入成功后，上位机的串口跟着切到这个波特率（和标准的一样）。加完记在这台电脑上，下拉里立刻有
+ */
+function BaudAddDialog({
+  existing,
+  onClose,
+  onAdded,
+}: {
+  existing: GwBaudOption[]
+  onClose: () => void
+  onAdded: (options: GwBaudOption[]) => Promise<void> | void
+}) {
+  const { message } = useFeedback()
+  const toast = useRef(message)
+  toast.current = message
+  const [form] = Form.useForm<{ code: number; rate: number }>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(values: { code: number; rate: number }): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      await onAdded(await api.gw.baudAdd(values.code, values.rate))
+      toast.current.success(`已添加波特率 ${values.code}（${values.rate}）`)
+      onClose()
+    } catch (failure) {
+      setError(errorText(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="添加自定义波特率"
+      testId="gw-baud-add-dialog"
+      footer={
+        <>
+          <Button onClick={onClose}>取消</Button>
+          <Button type="primary" icon={<Plus />} loading={busy} onClick={() => form.submit()}>
+            添加
+          </Button>
+        </>
+      }
+    >
+      {error && <DialogBanner tone="danger">{error}</DialogBanner>}
+      <p>设备的波特率代码和标准的 0～3 不一样时，在这里加一项。记在这台电脑上，下拉里带着"自定义"的标签。</p>
+      <Form form={form} requiredMark={false} initialValues={{ code: 4, rate: 115200 }} onFinish={(values) => void submit(values)}>
+        <div className="flex flex-col gap-2">
+          <div className="flex items-start gap-2">
+            <span className="w-[60px] shrink-0 leading-9">编码</span>
+            <Form.Item
+              name="code"
+              className="mb-0!"
+              rules={[
+                { required: true, message: '请填写编码' },
+                { type: 'integer', min: 0, max: 255, message: '编码要在 0 到 255 之间' },
+                {
+                  validator: (_, value: number) =>
+                    existing.some((item) => item.code === value)
+                      ? Promise.reject(new Error(`编码 ${value} 已经有了（${baudText(existing.find((item) => item.code === value), value)}）`))
+                      : Promise.resolve(),
+                },
+              ]}
+            >
+              <InputNumber style={{ width: 160 }} min={0} max={255} precision={0} aria-label="编码" />
+            </Form.Item>
+          </div>
+          <div className="flex items-start gap-2">
+            <span className="w-[60px] shrink-0 leading-9">波特率</span>
+            <Form.Item
+              name="rate"
+              className="mb-0!"
+              rules={[
+                { required: true, message: '请填写波特率' },
+                { type: 'integer', min: 50, max: 4_000_000, message: '波特率要是 50 到 4000000 之间的整数' },
+              ]}
+            >
+              <InputNumber style={{ width: 160 }} min={50} max={4_000_000} precision={0} aria-label="波特率" addonAfter="bps" />
+            </Form.Item>
+          </div>
+        </div>
+      </Form>
+      <p className="text-xs leading-[18px] text-fg-secondary">
+        写进设备的是编码；写入成功后，上位机的串口跟着切到这个波特率。编码 0～255，不能和已有的重复。
+      </p>
+    </Dialog>
+  )
+}
 /** 奇偶校验位代码 → 显示 */
 const PARITIES = [
   { value: 0, label: '无校验' },
   { value: 1, label: '奇校验' },
   { value: 2, label: '偶校验' },
 ]
-const VERSION_LABELS = 'abcdefghijklmnopqrstuvwxyz'.split('')
-const VERSION_NUMBERS = Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(2, '0'))
-const SERIAL_MIN = 300001
-const SERIAL_MAX = 999999
 /** 传感器状态的九个框：显示的名字、对话框里的全名、对应的字段（顺序固定） */
 const SENSOR_KEYS = [
   'leak_alarm',
@@ -70,17 +194,6 @@ const SENSOR_NAMES = [
   '报警动作',
   '超压报警',
 ]
-const SENSOR_LABELS = [
-  '泄漏报警',
-  '液化报警',
-  '闭锁2接线故障',
-  '闭锁1接线故障',
-  '报警接线故障',
-  '闭锁2动作',
-  '闭锁1动作',
-  '报警动作',
-  '超压报警',
-]
 /** 温度压力密度数据：字段、显示名、单位、小数位 */
 const REALTIME = [
   { key: 'density', label: '密度值', unit: 'MPa', decimals: 4 },
@@ -96,8 +209,25 @@ const THRESHOLDS = [
   { key: 'overpress', label: '超压节点阈值' },
 ] as const
 type ThresholdKey = (typeof THRESHOLDS)[number]['key']
-/** 读取时设备返回"无效 / 未配置"的阈值在输入框里显示成这个；写入时原样保留设备的无效标记 */
-const INVALID = '------'
+/**
+ * 读取时设备返回"无效 / 未启用"（全 FF）的阈值在输入框里显示成这个（2026-12-20 用户提的，原来显示 ------）；
+ * 写入时原样保留设备的无效标记
+ */
+const INVALID = 'NaN'
+
+/**
+ * 三张可写的表右上角的标签：最后一次读或写的结果。改了字段是"已修改"，刚进页面是"未读取"
+ * （2026-12-20 用户提的，原来写的是"已同步 / 未同步"）
+ */
+type FormState = 'unread' | 'modified' | 'read-ok' | 'read-fail' | 'write-ok' | 'write-fail'
+const FORM_TAGS: Record<FormState, { text: string; tone: Tone }> = {
+  unread: { text: '未读取', tone: 'muted' },
+  modified: { text: '已修改', tone: 'warn' },
+  'read-ok': { text: '读取成功', tone: 'ok' },
+  'read-fail': { text: '读取失败', tone: 'danger' },
+  'write-ok': { text: '写入成功', tone: 'ok' },
+  'write-fail': { text: '写入失败', tone: 'danger' },
+}
 
 interface CommForm {
   addr: number
@@ -116,44 +246,15 @@ interface DeviceForm {
 
 type ThresholdForm = Record<ThresholdKey, string>
 
-/**
- * 按厂商代码、版本标签、版本号、产品序列号算出表计 ID（规则和后台的 gw.encode_meter_id 一致）。
- * 只用来在界面上实时显示；真正写入时后台按同样的字段重新算一遍。字段还不合法时返回 null。
- */
-export function encodeMeterId(
-  vendor: string,
-  label: string,
-  num: string,
-  serial: number
-): { h: string; d: string } | null {
-  if (!/^[0-9a-f]{1,4}$/i.test(vendor)) return null
-  const code = parseInt(vendor, 16)
-  const labelValue = label.toLowerCase().charCodeAt(0) - 96 // a=1 … z=26
-  const number = Number(num)
-  if (!(labelValue >= 1 && labelValue <= 26) || !(number >= 1 && number <= 10)) return null
-  if (!(Number.isInteger(serial) && serial >= SERIAL_MIN && serial <= SERIAL_MAX)) return null
-  const bytes = [
-    (code >> 8) & 0xff,
-    code & 0xff,
-    ((labelValue << 3) & 0xf8) | ((number >> 3) & 0x07),
-    ((number << 5) & 0xe0) | ((serial >> 16) & 0x1f),
-    (serial >> 8) & 0xff,
-    serial & 0xff,
-  ]
-  return {
-    h: bytes
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('')
-      .toUpperCase(),
-    d: `${String(code).padStart(5, '0')}-${label.toLowerCase()}-${num}-${String(serial).padStart(7, '0')}`,
-  }
-}
 
-/** "自动采集"：每秒读一次，读了就交给 onData。不重叠：上一次没回来就跳过这一轮 */
+/**
+ * "自动采集"：按采集频率（intervalMs，默认 1 秒）读，读了就交给 onData。不重叠：上一次没回来就跳过这一轮
+ */
 function useAutoRead<T extends { ok: true }>(
   active: boolean,
   read: (deviceId: string) => Promise<T | GwFailure>,
-  onData: (value: T) => void
+  onData: (value: T) => void,
+  intervalMs: number
 ): { status: 'idle' | 'live' | 'lost'; time: string } {
   const [status, setStatus] = useState<'idle' | 'live' | 'lost'>('idle')
   const [time, setTime] = useState('')
@@ -192,18 +293,18 @@ function useAutoRead<T extends { ok: true }>(
     }
     setStatus('live')
     void tick()
-    const timer = window.setInterval(() => void tick(), 1000)
+    // 换了采集频率：定时器按新的间隔重起（正在读的那一轮不受影响）
+    const timer = window.setInterval(() => void tick(), intervalMs)
     return () => {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [active])
+  }, [active, intervalMs])
 
   return { status, time }
 }
 
 export function GwConfigPage() {
-  const { confirm } = useFeedback()
   const dialogs = useDialogs()
   const connected = useStore(serialState)?.connected ?? false
   const deviceId = useStore(currentDevice)
@@ -211,39 +312,64 @@ export function GwConfigPage() {
   const [commForm] = Form.useForm<CommForm>()
   const [deviceForm] = Form.useForm<DeviceForm>()
   const [thresholdForm] = Form.useForm<ThresholdForm>()
-  const [commSynced, setCommSynced] = useState(true)
-  const [deviceSynced, setDeviceSynced] = useState(true)
-  const [thresholdSynced, setThresholdSynced] = useState(true)
+  /** 三张可写的表各自标签的状态（最后一次读或写的结果，见 FORM_TAGS） */
+  const [commState, setCommState] = useState<FormState>('unread')
+  const [deviceState, setDeviceState] = useState<FormState>('unread')
+  const [thresholdState, setThresholdState] = useState<FormState>('unread')
+  /**
+   * 读回来（或写进去）的表计 ID：设备里是什么就显示什么，直到用户改了任何一个字段才换成按表单里的字段算的。
+   * 设备里的版本标签、版本号超出生成规则时表单的字段表示不出来（退回 a / 01），按字段算的和设备里的对不上
+   */
+  const [readIds, setReadIds] = useState<{ h: string; d: string } | null>(null)
+  /** 两张实时卡片各自的采集频率（记在本机） */
+  const rates = useStore(collectRates)
   /** 三张表各自最后一次读或写成功的时间（卡片右上角的"更新：…"） */
   const [commAt, setCommAt] = useState('')
   const [deviceAt, setDeviceAt] = useState('')
   const [thresholdAt, setThresholdAt] = useState('')
   /** 正在做的那一个操作（同一时间只做一个，按钮各自显示进行中） */
   const [busy, setBusy] = useState<string | null>(null)
+  /** 波特率下拉的全表（标准的 + 用户自己加的）；"添加自定义波特率"的框开没开 */
+  const [bauds, setBauds] = useState<GwBaudOption[]>(STANDARD_BAUDS)
+  const [baudAdding, setBaudAdding] = useState(false)
   const [sensor, setSensor] = useState<GwSensorStatus | null>(null)
   const [sensorAuto, setSensorAuto] = useState(false)
   /** 传感器类型标识：只有读设备基本信息时才返回 */
   const [sensorType, setSensorType] = useState('')
   const [realtime, setRealtime] = useState<GwRealtime | null>(null)
   const [realtimeAuto, setRealtimeAuto] = useState(false)
-  const sensorRead = useAutoRead<GwSensorStatus>(sensorAuto, (id) => api.gw.readSensor(id), setSensor)
-  const realtimeRead = useAutoRead<GwRealtime>(realtimeAuto, (id) => api.gw.readRealtime(id), setRealtime)
+  const sensorRead = useAutoRead<GwSensorStatus>(
+    sensorAuto,
+    (id) => api.gw.readSensor(id),
+    setSensor,
+    rateMs(rates.sensor)
+  )
+  const realtimeRead = useAutoRead<GwRealtime>(
+    realtimeAuto,
+    (id) => api.gw.readRealtime(id),
+    setRealtime,
+    rateMs(rates.realtime)
+  )
   /** 进入页面时的时间（日期时间字段的初始值） */
   const openedAt = useMemo(() => dayjs(), [])
 
-  const deviceValues = Form.useWatch([], deviceForm) as Partial<DeviceForm> | undefined
-  const meterId = useMemo(
-    () =>
-      deviceValues
-        ? encodeMeterId(
-            deviceValues.vendor ?? '',
-            deviceValues.ver_label ?? '',
-            deviceValues.ver_num ?? '',
-            Number(deviceValues.serial)
-          )
-        : null,
-    [deviceValues]
-  )
+  // 波特率的全表进页面时问一次；问不到就用标准的四项
+  useEffect(() => {
+    api.gw
+      .baudOptions()
+      .then(setBauds)
+      .catch(() => undefined)
+  }, [])
+
+  /** 删一项自己加的波特率。后台会拦：标准的删不了，有设备正在用这个代码的也删不了 */
+  async function removeBaud(code: number): Promise<void> {
+    try {
+      setBauds(await api.gw.baudRemove(code))
+    } catch (failure) {
+      dialogs.error('删除失败', errorText(failure))
+    }
+  }
+
   const slave = deviceList.find((device) => device.id === deviceId)?.slave_id
   const clock = (): string => new Date().toLocaleTimeString('sv-SE')
   /** 三张表的表单：标签在左（名称宽度 + 12 的间隔，写在各张表的 labelCol 里），一行两个字段 */
@@ -256,7 +382,18 @@ export function GwConfigPage() {
     className: 'form-rows form-label-12',
   })
 
-  /** 跑一次读或写：成功交给 onOk，失败（设备没应答、值不合法）弹出原因和明细 */
+  /** 读或写没成时，三张可写的表的标签各改成什么：按 key 的前缀认（成功的时候在各处的 onOk 里改） */
+  function failOf(key: string, action: '读取' | '写入'): void {
+    const state: FormState = action === '读取' ? 'read-fail' : 'write-fail'
+    if (key.startsWith('comm-')) setCommState(state)
+    else if (key.startsWith('device-')) setDeviceState(state)
+    else if (key.startsWith('threshold-')) setThresholdState(state)
+  }
+
+  /**
+   * 跑一次读或写：成功交给 onOk，失败（没有设备、没连接、设备没应答、值不合法）弹出原因和明细；
+   * 三张可写的表失败了要改右上角的标签（failOf）
+   */
   async function run<T extends { ok: true }>(
     key: string,
     action: '读取' | '写入',
@@ -264,10 +401,12 @@ export function GwConfigPage() {
     onOk: (result: T) => void
   ): Promise<void> {
     if (!deviceId) {
+      failOf(key, action)
       dialogs.error(`${action}失败`, '没有设备：先在设备管理里添加一台设备。')
       return
     }
     if (!connected) {
+      failOf(key, action)
       dialogs.error(`${action}失败`, `串口未连接：连接串口后才能${action}。`)
       return
     }
@@ -275,6 +414,7 @@ export function GwConfigPage() {
     try {
       const result = await request()
       if (!result.ok) {
+        failOf(key, action)
         // 写入失败时后台给的原因是"第几步、哪一步、为什么"
         const write = action === '写入'
         dialogs.error(`${action}失败`, write ? `${result.reason}，后面的步骤没有执行。` : result.reason, result.lines)
@@ -282,6 +422,7 @@ export function GwConfigPage() {
         onOk(result)
       }
     } catch (error) {
+      failOf(key, action)
       dialogs.error(`${action}失败`, errorText(error))
     } finally {
       setBusy(null)
@@ -314,28 +455,10 @@ export function GwConfigPage() {
           // 设备返回的日期 / 时间不对时退回当前时间
           datetime: when.isValid() ? when : dayjs(),
         })
-        setCommSynced(true)
+        setCommState('read-ok')
         setCommAt(clock())
         // 读回来的地址就是设备现在的地址，设备列表里的从站地址跟着变
         void refreshOverview()
-        dialogs.success('读取成功', `已从设备（从机地址 ${slave ?? '—'}）读取国网协议参数。`, {
-          fields: [
-            { label: '通信地址', value: result.addr },
-            {
-              label: '波特率',
-              value: BAUD_RATES.find((item) => item.value === result.baud_code)?.label ?? result.baud_code,
-            },
-            {
-              label: '奇偶校验位',
-              value: PARITIES.find((item) => item.value === result.parity_code)?.label ?? result.parity_code,
-            },
-            {
-              label: '日期时间',
-              value: when.isValid() ? when.format('YYYY-MM-DD HH:mm:ss') : '—',
-            },
-          ],
-          log: result.log,
-        })
       }
     )
   }
@@ -363,7 +486,7 @@ export function GwConfigPage() {
     const lines = [
       `从机地址（当前）：${slave ?? '—'}`,
       `通信地址（待写入）：${payload.addr}`,
-      `波特率：${BAUD_RATES.find((item) => item.value === payload.baud_code)?.label ?? payload.baud_code}`,
+      `波特率：${baudText(bauds.find((item) => item.code === payload.baud_code), payload.baud_code)}`,
       `奇偶校验位：${PARITIES.find((item) => item.value === payload.parity_code)?.label ?? payload.parity_code}`,
       `日期时间：${values.datetime.format('YYYY-MM-DD HH:mm:ss')}`,
     ]
@@ -371,29 +494,15 @@ export function GwConfigPage() {
       dialogs.info('待写入的国网协议参数（预览）', '串口未连接，以下参数还没有写入设备。', lines)
       return
     }
-    const ok = await confirm({
-      title: '把表计通信标识写入设备？',
-      content: `会分 4 步写入（波特率 → 奇偶校验位 → 日期时间 → 通信地址）。通信地址：${slave ?? '—'} → ${payload.addr}；写错了设备可能就联系不上了，确认无误再继续。`,
-      okText: '写入',
-    })
-    if (!ok) return
+    // 2026-12-21 用户定的：写入前不再确认，直接写（通信地址、波特率写错设备可能联系不上，写之前自己核对）
     await run(
       'comm-write',
       '写入',
       () => api.gw.writeComm(payload, deviceId),
-      (result) => {
-        setCommSynced(true)
+      () => {
+        setCommState('write-ok')
         setCommAt(clock())
         void refreshOverview()
-        dialogs.success('写入成功', `国网协议参数已分 4 步写入设备（从机地址 ${result.slave}）。`, {
-          lines: [
-            ...lines,
-            payload.addr === result.slave
-              ? '通信地址没有变'
-              : `通信地址：${result.slave} → ${payload.addr}（设备地址已同步）`,
-          ],
-          log: result.log,
-        })
       }
     )
   }
@@ -406,6 +515,7 @@ export function GwConfigPage() {
       '读取',
       () => api.gw.readDevice(deviceId),
       (result) => {
+        // 这卡只读（2026-12-21 中午起设备侧基本信息不可写）：读回来的值只拿来显示，表计 ID 显示设备里的原值
         deviceForm.setFieldsValue({
           model: result.model,
           vendor: result.vendor_hex,
@@ -413,73 +523,10 @@ export function GwConfigPage() {
           ver_num: result.ver_num,
           serial: result.serial,
         })
+        setReadIds({ h: result.meter_id_h, d: result.meter_id_d })
         setSensorType(result.sensor_type)
-        setDeviceSynced(true)
+        setDeviceState('read-ok')
         setDeviceAt(clock())
-        dialogs.success('读取成功', `已从设备（从机地址 ${slave ?? '—'}）读取设备基本信息标识。`, {
-          fields: [
-            { label: '设备型号', value: result.model },
-            { label: '厂商代码', value: result.vendor_hex },
-            { label: '版本标签', value: result.ver_label },
-            { label: '版本号', value: result.ver_num },
-            { label: '产品序列号', value: result.serial },
-            { label: '表计 ID（H）', value: result.meter_id_h },
-            { label: '表计 ID（D）', value: result.meter_id_d },
-            { label: '传感器类型', value: result.sensor_type },
-          ],
-          log: result.log,
-        })
-      }
-    )
-  }
-
-  async function writeDevice(): Promise<void> {
-    let values: DeviceForm
-    try {
-      values = await deviceForm.validateFields()
-    } catch {
-      return
-    }
-    if (!meterId) {
-      dialogs.error('表计 ID（H）还没有生成', '厂商代码、版本标签、版本号、产品序列号还没填好。')
-      return
-    }
-    const payload: GwDeviceValues = {
-      model: values.model.trim(),
-      vendor: values.vendor.trim(),
-      ver_label: values.ver_label,
-      ver_num: values.ver_num,
-      serial: values.serial,
-    }
-    const lines = [
-      `设备型号：${payload.model}`,
-      `厂商代码：${payload.vendor.toUpperCase()}`,
-      `版本标签：${payload.ver_label}`,
-      `版本号：${payload.ver_num}`,
-      `产品序列号：${payload.serial}`,
-      `表计 ID（H）：${meterId.h}`,
-    ]
-    if (!connected) {
-      dialogs.info('待写入的设备信息（预览）', '串口未连接，以下内容还没有写入设备。', lines)
-      return
-    }
-    const ok = await confirm({
-      title: '把设备基本信息写入设备？',
-      content: '会分 2 步写入（表计 ID → 设备型号），写入后覆盖设备里原来的值。',
-      okText: '写入',
-    })
-    if (!ok) return
-    await run(
-      'device-write',
-      '写入',
-      () => api.gw.writeDevice(payload, deviceId),
-      (result) => {
-        setDeviceSynced(true)
-        setDeviceAt(clock())
-        dialogs.success('写入成功', `设备基本信息标识已分 2 步写入设备（从机地址 ${slave ?? '—'}）。`, {
-          lines,
-          log: result.log,
-        })
       }
     )
   }
@@ -493,19 +540,6 @@ export function GwConfigPage() {
       () => api.gw.readSensor(deviceId),
       (result) => {
         setSensor(result)
-        dialogs.success('读取成功', `已从设备（从机地址 ${slave ?? '—'}）读取传感器状态。`, {
-          fields: [
-            {
-              label: '传感器状态',
-              value: result.sensor_status ? '异常' : '正常',
-            },
-            ...SENSOR_KEYS.map((key, index) => ({
-              label: SENSOR_LABELS[index],
-              value: result[key] ? '异常' : '正常',
-            })),
-          ],
-          log: result.log,
-        })
       }
     )
   }
@@ -517,16 +551,6 @@ export function GwConfigPage() {
       () => api.gw.readRealtime(deviceId),
       (result) => {
         setRealtime(result)
-        dialogs.success('读取成功', `已从设备（从机地址 ${slave ?? '—'}）读取温度压力密度数据。`, {
-          fields: REALTIME.map((metric) => ({
-            label: metric.label,
-            value:
-              result[metric.key] === null
-                ? '------（无效 / 未配置）'
-                : (result[metric.key] as number).toFixed(metric.decimals),
-          })),
-          log: result.log,
-        })
       }
     )
   }
@@ -544,15 +568,8 @@ export function GwConfigPage() {
             THRESHOLDS.map(({ key }) => [key, result[key] === null ? INVALID : (result[key] as number).toFixed(4)])
           ) as ThresholdForm
         )
-        setThresholdSynced(true)
+        setThresholdState('read-ok')
         setThresholdAt(clock())
-        dialogs.success('读取成功', `已从设备（从机地址 ${slave ?? '—'}）读取阈值参数。`, {
-          fields: THRESHOLDS.map(({ key, label }) => ({
-            label,
-            value: result[key] === null ? '------（无效 / 未配置）' : (result[key] as number).toFixed(4),
-          })),
-          log: result.log,
-        })
       }
     )
   }
@@ -574,29 +591,23 @@ export function GwConfigPage() {
       dialogs.info('待写入的阈值（预览）', '串口未连接，以下阈值还没有写入设备。', shown)
       return
     }
-    const ok = await confirm({
-      title: '把阈值写入设备？',
-      content: '会分 4 步写入（报警节点 → 闭锁 1 → 闭锁 2 → 超压节点），写入后覆盖设备里原来的值。',
-      okText: '写入',
-    })
-    if (!ok) return
+    // 2026-12-21 用户定的：写入前不再确认，直接写
     await run(
       'threshold-write',
       '写入',
       () => api.gw.writeThresholds(values, deviceId),
-      (result) => {
-        setThresholdSynced(true)
+      () => {
+        setThresholdState('write-ok')
         setThresholdAt(clock())
-        dialogs.success('写入成功', `阈值参数已分 4 步写入设备（从机地址 ${slave ?? '—'}）。`, {
-          lines: shown,
-          log: result.log,
-        })
       }
     )
   }
 
-  const syncTag = (synced: boolean, yes = '已同步', no = '未同步') =>
-    synced ? <GwTag tone="ok">{yes}</GwTag> : <GwTag tone="warn">{no}</GwTag>
+  /** 三张可写的表右上角的标签：最后一次读或写的结果（FORM_TAGS） */
+  const formTag = (state: FormState) => {
+    const tag = FORM_TAGS[state]
+    return <GwTag tone={tag.tone}>{tag.text}</GwTag>
+  }
   // 采集中：主色的标签里带着最后一轮的时间；没在采集时黄色标签写原因
   const collectTag = (active: boolean, read: { status: 'idle' | 'live' | 'lost'; time: string }) =>
     active && read.status === 'live' && read.time ? (
@@ -621,39 +632,7 @@ export function GwConfigPage() {
       <CircleCheck size={16} style={{ color: 'var(--color-success)' }} />
     )
   }
-  const faultNames = sensor
-    ? SENSOR_KEYS.filter((key) => sensor[key]).map((key) => SENSOR_NAMES[SENSOR_KEYS.indexOf(key)])
-    : []
-  // 设备自己的总体状态位（Bit0）。它和九个节点各看各的，不是"九个里有没有异常"的意思
-  const deviceFault = sensor?.sensor_status ?? false
-  // 汇总那一行按九个节点算（2026-12-04 用户验收：超压报警是异常，这一行却写"全部正常"——原来只看了总体位）：
-  // 有节点异常是红的（浅红底、警示图标，右边列出是哪几个）；总体位异常、九个节点却都正常也是红的（设备报了异常、没指明是哪一个）；
-  // 都正常是绿的勾；还没读是灰的虚线圈
-  const summary = !sensor
-    ? {
-        icon: <CircleDashed size={16} className="text-fg-muted" />,
-        text: `${SENSOR_KEYS.length} 个节点还没有读取`,
-        danger: false,
-      }
-    : faultNames.length
-      ? {
-          icon: <TriangleAlert size={16} style={{ color: 'var(--color-danger)' }} />,
-          text: `${SENSOR_KEYS.length} 个节点里 ${faultNames.length} 个异常`,
-          danger: true,
-        }
-      : deviceFault
-        ? {
-            icon: <TriangleAlert size={16} style={{ color: 'var(--color-danger)' }} />,
-            text: `传感器状态异常，${SENSOR_KEYS.length} 个节点都正常`,
-            danger: true,
-          }
-        : {
-            icon: <CircleCheck size={16} style={{ color: 'var(--color-success)' }} />,
-            text: `${SENSOR_KEYS.length} 个节点全部正常`,
-            danger: false,
-          }
-
-  /** 三张表的卡头右边："更新"时间（读过或写过才有）、读取、写入 */
+  /** 两张可写的表（通讯标识、阈值设置）卡头右边："更新"时间（读过或写过才有）、读取、写入 */
   const formExtra = (at: string, readKey: string, writeKey: string, read: () => void, write: () => void) => (
     <>
       {at && <span className="text-xs text-fg-secondary">更新：{at}</span>}
@@ -661,21 +640,68 @@ export function GwConfigPage() {
       <WriteButton onClick={write} loading={busy === writeKey} />
     </>
   )
-  /** 实时两张卡的卡头右边：读取、自动采集（采集中变成红色的"停止采集"） */
-  const liveExtra = (readKey: string, read: () => void, active: boolean, toggle: (next: boolean) => void) => (
+  /** 设备基本信息标识是只读卡（2026-12-21 中午起，设备侧这块不可写）：卡头右边只有更新时间和读取 */
+  const readExtra = (at: string, readKey: string, read: () => void) => (
     <>
+      {at && <span className="text-xs text-fg-secondary">更新：{at}</span>}
       <ReadButton onClick={read} loading={busy === readKey} />
-      {active ? (
-        <Button size="small" type="text" danger icon={<Pause />} onClick={() => toggle(false)}>
-          停止采集
-        </Button>
-      ) : (
-        <Button size="small" type="text" icon={<Play />} onClick={() => toggle(true)}>
-          自动采集
-        </Button>
-      )}
     </>
   )
+  /**
+   * 实时两张卡片卡头下面的一行：采集频率 [数值] [单位]、读取、自动采集（2026-12-21 用户定的：采集频率挪到"读取"前面、
+   * 和它同一行；原来频率自己占一行、读取在卡头）。两张卡片各管各的。
+   * 数值框填的是这个单位下的数；单位换了数值不动，不到这个单位的最小值时由组件库夹上去
+   */
+  const liveBar = (
+    card: CollectCard,
+    title: string,
+    readKey: string,
+    read: () => void,
+    active: boolean,
+    toggle: (next: boolean) => void
+  ) => {
+    const rate: CollectRate = rates[card]
+    return (
+      <>
+        <span className="text-xs text-fg-secondary">采集频率</span>
+        <InputNumber
+          size="small"
+          style={{ width: 72 }}
+          min={minRateValue(rate.unit)}
+          max={999999}
+          step={rate.unit === 'ms' ? 100 : 1}
+          value={rate.value}
+          // 正在输入的空、0 不记（失焦时组件库会按最小值收回去）
+          onChange={(value) => {
+            if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+              setCollectRate(card, { value, unit: rate.unit })
+            }
+          }}
+          aria-label={`${title}的采集频率`}
+          data-testid={`${card}-rate-value`}
+        />
+        <Select
+          size="small"
+          style={{ width: 88 }}
+          value={rate.unit}
+          options={FREQ_UNITS.map((unit) => ({ value: unit, label: unit }))}
+          onChange={(unit) => setCollectRate(card, { value: clampRateValue(unit, rate.value), unit })}
+          aria-label={`${title}的采集频率单位`}
+          data-testid={`${card}-rate-unit`}
+        />
+        <ReadButton onClick={read} loading={busy === readKey} />
+        {active ? (
+          <Button size="small" type="text" danger icon={<Pause />} onClick={() => toggle(false)}>
+            停止采集
+          </Button>
+        ) : (
+          <Button size="small" type="text" icon={<Play />} onClick={() => toggle(true)}>
+            自动采集
+          </Button>
+        )}
+      </>
+    )
+  }
 
   const deviceName = deviceList.find((item) => item.id === deviceId)?.name
 
@@ -700,7 +726,7 @@ export function GwConfigPage() {
         <div className="flex flex-col gap-4">
           <GwCard
             title="表计通信标识"
-            tag={syncTag(commSynced)}
+            tag={formTag(commState)}
             extra={formExtra(
               commAt,
               'comm-read',
@@ -719,9 +745,11 @@ export function GwConfigPage() {
                 parity_code: 0,
                 datetime: openedAt,
               }}
-              onValuesChange={() => setCommSynced(false)}
+              onValuesChange={() => setCommState('modified')}
             >
-              <div className="grid grid-cols-2 gap-x-6">
+              {/* 通信地址窄一点（184），波特率占剩下的：下拉框里要放得下"4（波特率115200）"（设计稿写的是 208，
+                  实际字体比设计稿宽，208 时选了 115200 会被截成"4（波特率1152…"） */}
+              <div className="grid grid-cols-[184px_minmax(0,1fr)] gap-x-6">
                 <Form.Item
                   name="addr"
                   label="通信地址"
@@ -738,7 +766,46 @@ export function GwConfigPage() {
                   <InputNumber style={{ width: '100%' }} min={1} max={247} precision={0} aria-label="通信地址" />
                 </Form.Item>
                 <Form.Item name="baud_code" label="波特率">
-                  <Select options={BAUD_RATES} aria-label="波特率" />
+                  <Select<number, BaudChoice>
+                    aria-label="波特率"
+                    style={{ width: '100%' }}
+                    popupMatchSelectWidth={false}
+                    options={bauds.map((item) => ({ value: item.code, label: baudText(item, item.code), custom: item.custom }))}
+                    optionRender={(option) => (
+                      // 自己加的带"自定义"标签，右边是"删除"（只删这一项，设备正在用的后台会拦）
+                      <div className="flex w-full items-center gap-2" data-baud-code={option.value}>
+                        <span className="flex-1">{option.label}</span>
+                        {option.data.custom && <StatusTag tone="muted">自定义</StatusTag>}
+                        {option.data.custom && (
+                          <Button
+                            size="small"
+                            type="text"
+                            danger
+                            icon={<Trash2 />}
+                            aria-label={`删除波特率 ${option.label}`}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              void removeBaud(Number(option.value))
+                            }}
+                          />
+                        )}
+                      </div>
+                    )}
+                    dropdownRender={(menu) => (
+                      <>
+                        {menu}
+                        <Button
+                          type="text"
+                          size="small"
+                          className="w-full justify-start!"
+                          icon={<Plus />}
+                          onClick={() => setBaudAdding(true)}
+                        >
+                          添加自定义波特率…
+                        </Button>
+                      </>
+                    )}
+                  />
                 </Form.Item>
               </div>
               <div className="grid grid-cols-2 gap-x-6">
@@ -761,82 +828,26 @@ export function GwConfigPage() {
 
           <GwCard
             title="设备基本信息标识"
-            tag={syncTag(deviceSynced)}
-            extra={formExtra(
-              deviceAt,
-              'device-read',
-              'device-write',
-              () => void readDevice(),
-              () => void writeDevice()
-            )}
+            tag={formTag(deviceState)}
+            extra={readExtra(deviceAt, 'device-read', () => void readDevice())}
           >
-            <Form<DeviceForm>
-              name="gw-device"
-              form={deviceForm}
-              {...formLayout(84)}
-              initialValues={{
-                model: '',
-                vendor: '',
-                ver_label: 'a',
-                ver_num: '01',
-                serial: 600001,
-              }}
-              onValuesChange={() => setDeviceSynced(false)}
-            >
-              {/* 这六项排在同一个网格里，三行，行之间也是 12 */}
+            <Form<DeviceForm> name="gw-device" form={deviceForm} {...formLayout(84)}>
+              {/* 整卡只读（2026-12-21 中午他弄清设备侧基本信息不可写）：读回来的值只拿来显示。六项一个网格，三行，行之间也是 12 */}
               <div className="grid grid-cols-2 gap-x-6 gap-y-3">
-                <Form.Item
-                  name="model"
-                  label="设备型号"
-                  rules={[
-                    {
-                      required: true,
-                      whitespace: true,
-                      message: '填写设备型号',
-                    },
-                  ]}
-                >
-                  <Input placeholder="如：R1.5G 1.1.52601" maxLength={16} aria-label="设备型号" />
+                <Form.Item name="model" label="设备型号">
+                  <Input readOnly className="gw-readonly" placeholder="读取后显示" aria-label="设备型号" />
                 </Form.Item>
-                <Form.Item
-                  name="vendor"
-                  label="厂商代码"
-                  rules={[
-                    { required: true, message: '填写厂商代码' },
-                    {
-                      pattern: /^[0-9a-fA-F]{1,4}$/,
-                      message: '厂商代码是十六进制，如 C1C4',
-                    },
-                  ]}
-                >
-                  <Input placeholder="如：C1C4" maxLength={4} aria-label="厂商代码" />
+                <Form.Item name="vendor" label="厂商代码">
+                  <Input readOnly className="gw-readonly font-mono" placeholder="读取后显示" aria-label="厂商代码" />
                 </Form.Item>
                 <Form.Item name="ver_label" label="版本标签">
-                  <Select options={VERSION_LABELS.map((item) => ({ value: item }))} aria-label="版本标签" />
+                  <Input readOnly className="gw-readonly" placeholder="读取后显示" aria-label="版本标签" />
                 </Form.Item>
                 <Form.Item name="ver_num" label="版本号">
-                  <Select options={VERSION_NUMBERS.map((item) => ({ value: item }))} aria-label="版本号" />
+                  <Input readOnly className="gw-readonly" placeholder="读取后显示" aria-label="版本号" />
                 </Form.Item>
-                <Form.Item
-                  name="serial"
-                  label="产品序列号"
-                  rules={[
-                    { required: true, message: '填写产品序列号' },
-                    {
-                      type: 'integer',
-                      min: SERIAL_MIN,
-                      max: SERIAL_MAX,
-                      message: `产品序列号在 ${SERIAL_MIN} 到 ${SERIAL_MAX} 之间`,
-                    },
-                  ]}
-                >
-                  <InputNumber
-                    style={{ width: '100%' }}
-                    min={SERIAL_MIN}
-                    max={SERIAL_MAX}
-                    precision={0}
-                    aria-label="产品序列号"
-                  />
+                <Form.Item name="serial" label="产品序列号">
+                  <Input readOnly className="gw-readonly" placeholder="读取后显示" aria-label="产品序列号" />
                 </Form.Item>
                 <Form.Item label="传感器类型">
                   <Input
@@ -848,14 +859,14 @@ export function GwConfigPage() {
                   />
                 </Form.Item>
               </div>
-              {/* 表计 ID 是算出来的，各占一整行；名称比上面三行的长 12 */}
+              {/* 表计 ID 两个框显示设备里读回来的原值（readIds）。各占一整行；名称比上面三行的长 12 */}
               <div>
                 <Form.Item label="表计 ID（H）" labelCol={{ flex: '108px' }}>
                   <Input
                     readOnly
                     className="gw-readonly font-mono"
-                    value={meterId?.h ?? ''}
-                    placeholder="自动生成（只读）"
+                    value={readIds ? readIds.h : ''}
+                    placeholder="读取后显示"
                     aria-label="表计 ID（H）"
                   />
                 </Form.Item>
@@ -865,8 +876,8 @@ export function GwConfigPage() {
                   <Input
                     readOnly
                     className="gw-readonly font-mono"
-                    value={meterId?.d ?? ''}
-                    placeholder="自动生成（只读）"
+                    value={readIds ? readIds.d : ''}
+                    placeholder="读取后显示"
                     aria-label="表计 ID（D）"
                   />
                 </Form.Item>
@@ -876,7 +887,7 @@ export function GwConfigPage() {
 
           <GwCard
             title="阈值设置"
-            tag={syncTag(thresholdSynced, '已同步', '未保存')}
+            tag={formTag(thresholdState)}
             extra={formExtra(
               thresholdAt,
               'threshold-read',
@@ -890,7 +901,7 @@ export function GwConfigPage() {
               form={thresholdForm}
               {...formLayout(96)}
               initialValues={{ alarm: '', lock1: '', lock2: '', overpress: '' }}
-              onValuesChange={() => setThresholdSynced(false)}
+              onValuesChange={() => setThresholdState('modified')}
             >
               {([0, 2] as const).map((start) => (
                 <div key={start} className="grid grid-cols-2 gap-x-6">
@@ -902,7 +913,7 @@ export function GwConfigPage() {
                       rules={[
                         {
                           required: true,
-                          message: '填一个数字，或保持 ------ 表示不修改',
+                          message: `填一个数字，或保持 ${INVALID} 表示不修改`,
                         },
                         {
                           validator: (_, value: string) =>
@@ -925,7 +936,7 @@ export function GwConfigPage() {
           <GwCard
             title="传感器状态"
             tag={collectTag(sensorAuto, sensorRead)}
-            extra={liveExtra('sensor-read', () => void readSensor(), sensorAuto, setSensorAuto)}
+            toolbar={liveBar('sensor', '传感器状态', 'sensor-read', () => void readSensor(), sensorAuto, setSensorAuto)}
           >
             <div className="grid grid-cols-2 gap-2">
               {SENSOR_KEYS.map((key, index) => (
@@ -941,29 +952,20 @@ export function GwConfigPage() {
                   {sensorTag(sensor ? sensor[key] : undefined)}
                 </div>
               ))}
-              <div
-                data-testid="sensor-summary"
-                className="col-span-2 flex h-10 items-center gap-2 rounded-md px-3"
-                style={{
-                  background: summary.danger ? 'var(--color-danger-soft)' : 'var(--color-alt)',
-                }}
-              >
-                {summary.icon}
-                <span
-                  className="min-w-0 flex-1 truncate text-sm font-bold"
-                  style={summary.danger ? { color: 'var(--color-danger)' } : undefined}
-                >
-                  {summary.text}
-                </span>
-                {faultNames.length > 0 && <StatusTag tone="danger">{faultNames.join('、')}</StatusTag>}
-              </div>
             </div>
           </GwCard>
 
           <GwCard
             title="实时数据"
             tag={collectTag(realtimeAuto, realtimeRead)}
-            extra={liveExtra('realtime-read', () => void readRealtime(), realtimeAuto, setRealtimeAuto)}
+            toolbar={liveBar(
+              'realtime',
+              '实时数据',
+              'realtime-read',
+              () => void readRealtime(),
+              realtimeAuto,
+              setRealtimeAuto
+            )}
           >
             <div className="grid grid-cols-2 gap-3">
               {REALTIME.map((metric) => {
@@ -973,7 +975,8 @@ export function GwConfigPage() {
                     key={metric.key}
                     label={metric.label}
                     unit={metric.unit}
-                    value={value == null ? '--' : value.toFixed(metric.decimals)}
+                    // 设备返回无效 / 未启用的读数显示 NaN（2026-12-20 用户提的，和阈值一致；原来显示 --）
+                    value={value == null ? 'NaN' : value.toFixed(metric.decimals)}
                     status={
                       realtime && value == null
                         ? undefined
@@ -990,6 +993,14 @@ export function GwConfigPage() {
           </GwCard>
         </div>
       </div>
+      {/* "添加自定义波特率"的框：只在打开的时候挂着 */}
+      {baudAdding && (
+        <BaudAddDialog
+          existing={bauds}
+          onClose={() => setBaudAdding(false)}
+          onAdded={(options) => setBauds(options)}
+        />
+      )}
     </div>
   )
 }

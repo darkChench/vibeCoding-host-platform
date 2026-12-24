@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Key } from 'react'
-import { Button, Card, Form, Input, InputNumber, Select, Space, Table } from 'antd'
+import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table } from 'antd'
 import type { InputRef, TableProps } from 'antd'
 import { ArrowDown, ArrowUp, Download, Inbox, Link, LinkOff, Pencil, Plus, Save, Trash2 } from '../components/icons'
 import { api } from '../api'
@@ -7,6 +7,7 @@ import type { ParamDef, ParamInput } from '../api'
 import { DeviceSelect } from '../components/DeviceSelect'
 import { ControlLabel, EmptyHint, PageHeader, StatusTag } from '../components/ui'
 import { errorText } from '../lib/hmi'
+import { typeName } from '../lib/format'
 import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
 import { currentDevice, devices, setCurrentDevice } from '../state/devices'
@@ -40,7 +41,7 @@ import type { ColumnBox } from '../components/tableColumns'
  */
 
 const CATEGORIES = ['采样参数', '配置参数']
-const TYPES = ['uint8', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'bool']
+const TYPES = ['uint8', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'bool', 'bytes']
 const ACCESSES = ['只读', '只写', '读写']
 // 筛选的名字并进了下拉框（第一项是"全部分类"）：卡头多了"关联参数"之后，带着标签放不下
 const CATEGORY_FILTERS = [{ value: 'all', label: '全部分类' }, ...CATEGORIES.map((item) => ({ value: item, label: item }))]
@@ -55,12 +56,17 @@ const BLANK: ParamInput = {
   access: '只读',
   curve: '否',
   status: '否',
+  button: '否',
+  devrw: '否',
   unit: '',
   decimals: 0,
   min: '',
   max: '',
   desc: '',
+  len: 6,
 }
+/** "画在哪"的几个下拉共用的选项 */
+const YES_NO = ['否', '是'].map((item) => ({ value: item }))
 
 type CategoryFilter = 'all' | string
 
@@ -104,6 +110,12 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   /** 这台设备一条参数都没有（不是被分类筛选筛空的）：列表里画空态 */
   const [isEmpty, setIsEmpty] = useState(false)
   const [selected, setSelected] = useState<Key[]>([])
+  /** 写入字节串参数（2026-12-21 用户定的）：勾一条 bytes 且不是只读的参数，输 HEX 写回设备 */
+  const [writeTarget, setWriteTarget] = useState<ParamDef | null>(null)
+  const [writeHex, setWriteHex] = useState('')
+  const [writing, setWriting] = useState(false)
+  const watchType = Form.useWatch('type', form)
+  const isBytesType = watchType === 'bytes'
   /** 正在修改的那一条的参数名；null 表示新增 */
   const [original, setOriginal] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -156,6 +168,58 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     return target ?? null
   }
 
+  /** 点"写入值"：勾的一条得是 bytes 且不是只读的才弹输入框 */
+  function openWrite(): void {
+    if (selected.length > 1) {
+      message.info('只能勾选一条参数')
+      return
+    }
+    const target = params?.find((param) => param.name === selected[0])
+    if (!target) {
+      message.info('请先在列表里勾选一条参数')
+      return
+    }
+    if (target.type !== 'bytes') {
+      message.info('只有字节串（bytes）参数支持写入值')
+      return
+    }
+    if (target.access === '只读') {
+      message.info('只读参数不能写入')
+      return
+    }
+    setWriteHex('')
+    setWriteTarget(target)
+  }
+
+  async function submitWrite(): Promise<void> {
+    if (!writeTarget) return
+    const length = writeTarget.len ?? 6
+    const hex = writeHex.trim().replace(/\s+/g, '').toUpperCase()
+    if (!/^[0-9A-F]{2,}$/.test(hex) || hex.length % 2) {
+      message.error('内容要是偶数位的十六进制（如 C1C408200004）')
+      return
+    }
+    if (hex.length / 2 !== length) {
+      message.error(`长度要是 ${length} 字节（现在是 ${hex.length / 2}）`)
+      return
+    }
+    setWriting(true)
+    try {
+      const result = await api.param.writeParam(deviceId, writeTarget.name, hex)
+      if (!result.ok) {
+        message.error(`写入失败：${result.reason}`)
+        return
+      }
+      message.success(`已写入「${writeTarget.display || writeTarget.name}」`)
+      setWriteTarget(null)
+      setWriteHex('')
+    } catch (error) {
+      message.error(`写入失败：${errorText(error)}`)
+    } finally {
+      setWriting(false)
+    }
+  }
+
   /** 回到新增（表单清空）；focus 时把光标放进"参数名" */
   function startNew(focus = false): void {
     form.resetFields()
@@ -171,10 +235,24 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     }
   }
 
+  /**
+   * 表单里改了什么（2026-12-22 加的联动，设计稿里定的）：选了"按钮展示"就一定关联到设备读写；
+   * 关联改回"否"，按钮展示也回到"否"。只读的、字节串的参数当不了开关：访问权限、类型改过去时按钮展示跟着回到"否"
+   */
+  function valuesChanged(changed: Partial<ParamInput>): void {
+    setDirty(true)
+    const patch: Partial<ParamInput> = {}
+    if (changed.button === '是' && form.getFieldValue('devrw') !== '是') patch.devrw = '是'
+    if (changed.devrw === '否' && form.getFieldValue('button') === '是') patch.button = '否'
+    if ((changed.access === '只读' || changed.type === 'bytes') && form.getFieldValue('button') === '是') patch.button = '否'
+    if (Object.keys(patch).length) form.setFieldsValue(patch)
+  }
+
   function editSelected(): void {
     const target = pick()
     if (!target) return
-    form.setFieldsValue({ ...target, status: target.status ?? '否' })  // 旧版本的参数没有"状态展示"，按"否"带出来
+    // 旧版本的参数没有"状态展示""按钮展示""关联到设备读写"，都按"否"带出来
+    form.setFieldsValue({ ...target, status: target.status ?? '否', button: target.button ?? '否', devrw: target.devrw ?? '否' })
     setOriginal(target.name)
     setDirty(false)
   }
@@ -366,6 +444,8 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         key: 'type',
         width: 80,
         ellipsis: true,
+        // 内部存的 float32 显示成 float（下拉框里也一样）
+        render: (value: string) => typeName(value),
         onCell: () => ({ className: 'font-mono' }),
       },
       { title: '权限', dataIndex: 'access', key: 'access', width: 60, ellipsis: true },
@@ -565,10 +645,11 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           className="form-stacked"
           initialValues={BLANK}
           onFinish={(values) => void save(values)}
-          onValuesChange={() => setDirty(true)}
+          onValuesChange={valuesChanged}
           requiredMark={false}
         >
-          {/* 标签在控件上面、一行四个、每列等宽，列之间 16、行之间 12（设计稿的排法） */}
+          {/* 标签在控件上面、一行四个、每列等宽，列之间 16、行之间 12（设计稿的排法）。
+              第三行是四个"画在哪"的下拉（曲线展示、状态展示、按钮展示、关联到设备读写），第四行最小值、最大值、说明占两格 */}
           <div className="grid grid-cols-4 gap-x-4">
             <Form.Item
               name="name"
@@ -607,49 +688,71 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
               <Select options={CATEGORIES.map((item) => ({ value: item }))} aria-label="参数分类" />
             </Form.Item>
             <Form.Item name="type" label="数据类型" rules={[{ required: true, message: '请选择类型' }]}>
-              <Select options={TYPES.map((item) => ({ value: item }))} aria-label="数据类型" />
+              <Select options={TYPES.map((item) => ({ value: item, label: typeName(item) }))} aria-label="数据类型" />
             </Form.Item>
+            {/* 长度（字节）：只有字节串参数用——读、写按它折算寄存器数（2026-12-21 用户定的） */}
+            {watchType === 'bytes' && (
+              <Form.Item
+                name="len"
+                label="长度（字节）"
+                rules={[{ required: true, message: '请填写长度' }]}
+                initialValue={6}
+              >
+                <InputNumber style={{ width: '100%' }} min={1} max={246} precision={0} placeholder="6" aria-label="长度（字节）" />
+              </Form.Item>
+            )}
             <Form.Item name="access" label="访问权限" rules={[{ required: true, message: '请选择权限' }]}>
               <Select options={ACCESSES.map((item) => ({ value: item }))} aria-label="访问权限" />
             </Form.Item>
-            <Form.Item
-              name="unit"
-              label="单位"
-              rules={[
-                {
-                  required: true,
-                  whitespace: true,
-                  message: '请填写单位，没有单位填 -',
-                },
-              ]}
-            >
-              <Input placeholder="如：℃" aria-label="单位" />
+            {/* 单位可以不填（2026-12-20 用户提的：没有单位的参数不强制填 "-"）：留空存成 "-" */}
+            <Form.Item name="unit" label="单位">
+              <Input placeholder="如：℃；没有单位可留空" aria-label="单位" />
             </Form.Item>
-            <Form.Item name="decimals" label="小数位数" rules={[{ required: true, message: '请填写小数位数' }]}>
-              <InputNumber
-                style={{ width: '100%' }}
-                min={0}
-                max={6}
-                precision={0}
-                placeholder="0"
-                aria-label="小数位数"
-              />
+            {/* 第二行第四格是小数位数（字节串参数没有） */}
+            {!isBytesType && (
+              <Form.Item name="decimals" label="小数位数" rules={[{ required: true, message: '请填写小数位数' }]}>
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  max={6}
+                  precision={0}
+                  placeholder="0"
+                  aria-label="小数位数"
+                />
+              </Form.Item>
+            )}
+            {/* 第三行：四个"画在哪"的下拉。曲线展示、状态展示只有非字节串的参数有（2026-12-22 起多了按钮展示、关联到设备读写） */}
+            {!isBytesType && (
+              <>
+                <Form.Item name="curve" label="曲线展示">
+                  <Select options={YES_NO} aria-label="曲线展示" />
+                </Form.Item>
+                <Form.Item name="status" label="状态展示">
+                  <Select options={YES_NO} aria-label="状态展示" />
+                </Form.Item>
+              </>
+            )}
+            {/* 按钮展示是"是"的参数在「设备读写」页画成开关（字节串的当不了开关）；关联到设备读写是"是"的出现在那一页 */}
+            {!isBytesType && (
+              <Form.Item name="button" label="按钮展示">
+                <Select options={YES_NO} aria-label="按钮展示" />
+              </Form.Item>
+            )}
+            <Form.Item name="devrw" label="关联到设备读写">
+              <Select options={YES_NO} aria-label="关联到设备读写" />
             </Form.Item>
-            <Form.Item name="min" label="最小值">
-              <Input placeholder="可不填" aria-label="最小值" />
-            </Form.Item>
-            <Form.Item name="max" label="最大值">
-              <Input placeholder="可不填" aria-label="最大值" />
-            </Form.Item>
-            <Form.Item name="curve" label="曲线展示">
-              <Select options={['否', '是'].map((item) => ({ value: item }))} aria-label="曲线展示" />
-            </Form.Item>
-            {/* 状态展示（2026-12-15）：选"是"的参数在实时监控页的"状态监测"一栏按读数 0 / 1 画灯；和"曲线展示"互不影响 */}
-            <Form.Item name="status" label="状态展示">
-              <Select options={['否', '是'].map((item) => ({ value: item }))} aria-label="状态展示" />
-            </Form.Item>
-            {/* 说明独占第四行（设计稿） */}
-            <Form.Item name="desc" label="说明" className="col-span-4">
+            {/* 第四行：最小值、最大值，说明占两格（字节串参数没有量程，说明独占一行） */}
+            {!isBytesType && (
+              <>
+                <Form.Item name="min" label="最小值">
+                  <Input placeholder="可不填" aria-label="最小值" />
+                </Form.Item>
+                <Form.Item name="max" label="最大值">
+                  <Input placeholder="可不填" aria-label="最大值" />
+                </Form.Item>
+              </>
+            )}
+            <Form.Item name="desc" label="说明" className={isBytesType ? 'col-span-4' : 'col-span-2'}>
               <Input placeholder="可选" aria-label="说明" />
             </Form.Item>
           </div>
@@ -662,6 +765,37 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                 取消修改
               </Button>
             )}
+            {/* 写入值（2026-12-21 用户定的）：勾一条字节串参数，输 HEX 写回设备（功能码 16 写多寄存器） */}
+            <Button type="text" icon={<ArrowUp />} onClick={openWrite}>
+              写入值
+            </Button>
+            <Modal
+              open={writeTarget !== null}
+              title={writeTarget ? `写入「${writeTarget.display || writeTarget.name}」` : '写入'}
+              onCancel={() => setWriteTarget(null)}
+              footer={[
+                <Button key="cancel" onClick={() => setWriteTarget(null)}>
+                  取消
+                </Button>,
+                <Button key="write" type="primary" loading={writing} onClick={() => void submitWrite()}>
+                  写入
+                </Button>,
+              ]}
+              width={520}
+            >
+              <div className="flex flex-col gap-2">
+                <Input
+                  value={writeHex}
+                  onChange={(event) => setWriteHex(event.target.value)}
+                  placeholder={`HEX，如 C1C408200004（${writeTarget?.len ?? 6} 字节）`}
+                  aria-label="写入值（HEX）"
+                  autoFocus
+                />
+                <div className="text-xs text-fg-secondary">
+                  按标准 Modbus 写多寄存器（地址 {writeTarget?.address ?? '—'}，{writeTarget?.len ?? 6} 字节）。
+                </div>
+              </div>
+            </Modal>
             {/* 正在改的是关联着的参数：右下角给它"解除关联"（这台设备的那一份改成独立的） */}
             {edited?.link && (
               <Button type="text" className="ml-auto" icon={<LinkOff />} onClick={() => void unlink()}>

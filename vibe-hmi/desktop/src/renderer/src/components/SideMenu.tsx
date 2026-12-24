@@ -1,7 +1,23 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import { Tooltip } from 'antd'
 import type { LucideProps } from 'lucide-react'
-import { Bell, Bot, ChartLine, Database, History, LayoutGrid, Link, Plug, Settings, ShieldCheck, SlidersHorizontal, Zap } from './icons'
+import {
+  Bell,
+  Bot,
+  ChartLine,
+  Cpu,
+  Database,
+  History,
+  LayoutGrid,
+  Link,
+  ListTree,
+  Plug,
+  Settings,
+  ShieldCheck,
+  SlidersHorizontal,
+  ToggleRight,
+  Zap
+} from './icons'
 import { GROUPS, PAGES, type PageId } from '../pages/registry'
 import { useStore } from '../lib/store'
 import { appInfo } from '../state/appInfo'
@@ -20,9 +36,12 @@ const ICONS: Record<PageId, IconComponent> = {
   deviceManage: Database,
   serial: Plug,
   monitor: ChartLine,
+  devRw: ToggleRight,
   statusPolicy: ShieldCheck,
   params: SlidersHorizontal,
   gwConfig: Zap,
+  devRegs: Cpu,
+  regCats: ListTree,
   alarms: Bell,
   history: History,
   settings: Settings,

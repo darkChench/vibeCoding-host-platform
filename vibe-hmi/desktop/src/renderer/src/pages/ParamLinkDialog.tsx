@@ -8,6 +8,7 @@ import { Check, Link, Search, X } from '../components/icons'
 import { StatusTag } from '../components/ui'
 import { useFeedback } from '../lib/feedback'
 import { errorText } from '../lib/hmi'
+import { typeName } from '../lib/format'
 
 /**
  * "关联参数"的挑选框（设计稿"06 参数配置.关联参数"）：从别的设备已有的参数里挑，一次可以挑多条。
@@ -146,7 +147,7 @@ export function ParamLinkDialog({
       key: 'type',
       width: 76,
       onCell: muted,
-      render: (_, row) => <span className="font-mono">{row.param.type}</span>,
+      render: (_, row) => <span className="font-mono">{typeName(row.param.type)}</span>,
     },
     { title: '单位', key: 'unit', width: 64, ellipsis: true, onCell: muted, render: (_, row) => row.param.unit },
     { title: '已在这些设备上', key: 'devices', width: 136, render: (_, row) => <Devices devices={row.devices} /> },

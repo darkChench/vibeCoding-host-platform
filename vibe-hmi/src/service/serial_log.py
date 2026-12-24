@@ -9,8 +9,11 @@
     规则同 desktop/src/main/serialFramer.ts
 界面上自己的提示行（"串口未连接，无法发送"这类）、协议层的诊断信息（超时、校验失败）不进文件。
 
-文件和旧界面一个样子：history/serial_log_年-月-日_时分秒.txt，一行是"时间  TX/RX  HEX 报文"（时间带毫秒），
+文件和旧界面一个样子：history/serial_log_年-月-日_时分秒.txt，一行是"时间  TX/RX  报文"（时间带毫秒），
 所以系统设置页的"清理日志"（maintenance.py）照旧管得到。
+文件跟着终端的 ASCII / HEX 开关走（2026-12-23 用户定的；界面用 serial_log.set_display 告诉我）：终端选 ASCII 时，
+能解成文字的帧按文字写、解不成的（Modbus 这类二进制帧）照旧写 HEX——和终端里显示的一样；选 HEX 时都写 HEX。
+每一帧按记下它那一刻的开关写，所以一个文件里两种都可能有。2026-12-23 之前不管开关是什么，文件里都是 HEX。
 
 攒多少写一个文件：按行数出来的字节数（时间的长 + 方向的长 + 标签的长 + 内容的长 + 8，同旧界面）到了一档
 （max_mb 兆）就写一个文件、写完清空。"自动保存"关着时不自动写，只留最近的一档（超了丢最早的），等用户点"立即保存"。
@@ -23,6 +26,7 @@
 """
 import json
 import os
+import re
 import threading
 import time
 from collections import deque
@@ -33,6 +37,9 @@ from . import maintenance
 
 MB_CHOICES = (1, 5, 10, 20, 50)
 DEFAULTS = {"auto_save": True, "max_mb": 10}
+DISPLAY_MODES = ("ascii", "hex")  # 终端的显示方式；日志文件跟着它走
+DEFAULT_DISPLAY = "ascii"  # 同终端的默认值（界面一打开是 ASCII）
+FRAME_LABELS = ("TX", "RX")  # 内容是 HEX 帧的行只有这两种标签
 SILENCE_S = 0.05  # 一段字节之后这么久没有后续就算一帧
 MAX_WAIT_S = 1.0  # 数据连续不断时最多攒这么久
 MAX_FRAME_BYTES = 4096  # 或者攒到这么多字节
@@ -47,13 +54,41 @@ def now_text(now: datetime | None = None) -> str:
 
 
 def line_size(ts: str, direction: str, label: str, content: str) -> int:
-    """一行数出来多少字节（估法同旧界面）"""
-    return len(ts) + len(direction) + len(label) + len(content) + 8
+    """一行数出来多少字节（估法同旧界面）。终端选 ASCII 时内容里会有汉字这类字：写进文件是 UTF-8、一个字 3 个字节，照实数"""
+    body = len(content) if content.isascii() else len(content.encode("utf-8"))
+    return len(ts) + len(direction) + len(label) + body + 8
 
 
 def spaced_hex(hex_text: str) -> str:
     """"0103AB" → "01 03 AB"（文件里、终端里的帧都是这个写法）"""
     return " ".join(hex_text[i:i + 2] for i in range(0, len(hex_text), 2))
+
+
+# 文字帧里不许有的字符：除了制表、回车、换行之外的控制字符（同界面终端的规则，state/serialLog.ts 的 decodeText）
+_NOT_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufffd]")
+
+
+def decode_text(data: bytes) -> str | None:
+    """这一段字节按 GBK 解出来的文字；解不开、或者带着上面那些字符的返回 None。
+    界面终端用的是浏览器的解码器（认不出、解错的字节会变成 U+FFFD），这里用严格解码、解错就是解不开，两边判定一样"""
+    try:
+        text = data.decode("gb18030")
+    except UnicodeDecodeError:
+        return None
+    return None if _NOT_TEXT.search(text) else text
+
+
+def text_of(content: str) -> str:
+    """终端选 ASCII 时一帧写到文件里的样子：能解成文字的帧写文字，帧里的回车、换行写成 \\r、\\n（一帧还是一行，
+    文件里不会多出没有时间的行）；解不成的照旧给原来的 HEX"""
+    try:
+        data = bytes.fromhex(content.replace(" ", ""))
+    except ValueError:
+        return content
+    text = decode_text(data)
+    if text is None:
+        return content
+    return text.replace("\r", "\\r").replace("\n", "\\n")
 
 
 def clean_settings(data) -> dict:
@@ -96,6 +131,7 @@ class SerialLog:
         self._rx_started = 0.0
         self._rx_last = 0.0
         self._rx_timer: threading.Timer | None = None
+        self._display = DEFAULT_DISPLAY  # 终端现在的显示方式（界面告诉我）
 
     # ===== 设置 =====
 
@@ -129,6 +165,12 @@ class SerialLog:
             if self._settings["auto_save"] and self._size >= self._limit():
                 info = self._write_locked("auto")
         self._report(info)
+        return self.status()
+
+    def set_display(self, display: str) -> dict:
+        """界面把终端的 ASCII / HEX 开关告诉我（值由调用方先验过）。之后记下的帧按它写（见模块开头）；返回现状"""
+        with self._lock:
+            self._display = display
         return self.status()
 
     # ===== 记一行 =====
@@ -190,6 +232,7 @@ class SerialLog:
                 "max_mb": current["max_mb"],
                 "max_bytes": current["max_mb"] * 1024 * 1024,
                 "choices": list(MB_CHOICES),
+                "display": self._display,
                 "buffered": self._size,
                 "dir": self._dir,
                 "last_error": self._last_error,
@@ -203,6 +246,8 @@ class SerialLog:
     # ===== 里面 =====
 
     def _append_locked(self, direction: str, label: str, content: str, now: datetime | None) -> dict | None:
+        if label in FRAME_LABELS and self._display == "ascii":
+            content = text_of(content)  # 写进文件的是文字，攒了多少也按文字算
         ts = now_text(now)
         self._lines.append((ts, label, content))
         self._size += line_size(ts, direction, label, content)

@@ -9,7 +9,7 @@ import type {
   FileFilter
 } from '../../../shared/protocol'
 
-/** 后台调用失败。code 是 rpc 错误码（负数），或传输层的原因（not-running / timeout / write / exited） */
+/** 后台调用失败。code 是 rpc 错误码（负数），或传输层的原因（not-running / timeout / write / exited / too-large） */
 export class BackendError extends Error {
   constructor(message: string, readonly code: number | string) {
     super(message)
@@ -34,6 +34,15 @@ export async function saveTextFile(
   filters: FileFilter[]
 ): Promise<string | null> {
   const result = unwrap(await window.hmi.saveFile({ name, content, filters }))
+  return result.canceled ? null : result.path
+}
+
+/**
+ * 弹"另存为"只为了拿到一个路径，文件由后台直接写（数据量大的导出，比如历史数据的 CSV）。
+ * 用户取消返回 null；失败抛 BackendError
+ */
+export async function pickSavePath(name: string, filters: FileFilter[]): Promise<string | null> {
+  const result = unwrap(await window.hmi.pickSavePath({ name, filters }))
   return result.canceled ? null : result.path
 }
 

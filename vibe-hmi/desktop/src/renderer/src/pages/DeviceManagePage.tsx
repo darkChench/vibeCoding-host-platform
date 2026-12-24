@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type Key } from 'react'
-import { Button, Card, Form, Input, InputNumber, Space, Table } from 'antd'
+import { Button, Card, Form, Input, InputNumber, Select, Space, Table } from 'antd'
 import type { TableProps } from 'antd'
 import { ArrowDown, ArrowUp, Pencil, Save, Trash2 } from '../components/icons'
 import { api } from '../api'
@@ -9,6 +9,7 @@ import { errorText } from '../lib/hmi'
 import { useFeedback } from '../lib/feedback'
 import { useStore } from '../lib/store'
 import { devices, refreshDevices } from '../state/devices'
+import { useDeviceModels, modelLabel } from '../state/deviceModels'
 import { refreshOverview } from '../state/overview'
 import { TablePagination, useCopyCell, usePagedRows, useResizableColumns } from '../components/tableSettings'
 import type { ColumnBox } from '../components/tableColumns'
@@ -22,6 +23,8 @@ import type { ColumnBox } from '../components/tableColumns'
  * 勾选一行再点"编辑勾选"，这一台就填进下面的表单；保存后表单清空，回到新增。
  * 勾选一行点"上移""下移"和相邻的一台换位置（2026-12-16 加的，和参数配置页一样）：设备的次序是各页设备下拉框、
  * 总览设备列表共用的那一份，换完各处都跟着变。
+ * 型号（2026-12-22 加的）：寄存器管理系统里的产品，「设备寄存器」页按它带出寄存器清单。表单第一行多了"型号"下拉，
+ * 可以不选；选项来自寄存器管理系统（连不上时只有本机存过清单的型号，state/deviceModels.ts）。
  * 表格 2026-12-16 起分页（每页 10 / 20 / 30 / 100 条，默认 10，记在本机；分页条在滚动区的外面）、列宽能拖、双击一格复制
  * （components/tableSettings.tsx）。新增之后翻到新加的那一台所在的一页；上移 / 下移跨页时跟着那一台走
  */
@@ -48,6 +51,8 @@ export function DeviceManagePage() {
   const [saving, setSaving] = useState(false)
   /** 表格分页（每页几条记在本机） */
   const paging = usePagedRows('devices', list)
+  /** 型号的清单（进页面读一次） */
+  const models = useDeviceModels()
 
   function resetForm(): void {
     form.resetFields()
@@ -66,7 +71,13 @@ export function DeviceManagePage() {
   function editSelected(): void {
     const target = pickFirst()
     if (!target) return
-    form.setFieldsValue({ name: target.name, slave_id: target.slave_id, location: target.location, desc: target.desc })
+    form.setFieldsValue({
+      name: target.name,
+      slave_id: target.slave_id,
+      location: target.location,
+      desc: target.desc,
+      model_id: target.model_id || undefined,
+    })
     setEditing(target)
     setDirty(false)
   }
@@ -121,10 +132,17 @@ export function DeviceManagePage() {
   }
 
   async function save(values: DeviceFields): Promise<void> {
+    // 型号的名字跟着选项走；选项里没有这一个了（那边删了产品、或者连不上）：编辑时留着原来的名字
+    const model = models.items.find((item) => item.id === values.model_id)
+    const fields: DeviceFields = {
+      ...values,
+      model_id: values.model_id ?? '',
+      model_name: model?.name ?? (editing && editing.model_id === values.model_id ? editing.model_name : ''),
+    }
     setSaving(true)
     try {
-      const added = editing ? null : await api.device.add(values)
-      if (editing) await api.device.update(editing.id, values)
+      const added = editing ? null : await api.device.add(fields)
+      if (editing) await api.device.update(editing.id, fields)
       message.success(editing ? '已保存修改' : `已添加设备「${values.name}」`)
       resetForm()
       // 新加的那一台排在最后：翻到它所在的那一页，让它看得见
@@ -238,7 +256,8 @@ export function DeviceManagePage() {
           onValuesChange={() => setDirty(true)}
           requiredMark={false}
         >
-          <div className="grid grid-cols-2 gap-x-6">
+          {/* 第一行三个字段（设备名称、从站地址、型号），第二行设备位置占一格、描述占两格（设计稿的排法，表单不变高） */}
+          <div className="grid grid-cols-3 gap-x-6">
             <Form.Item name="name" label="设备名称" rules={[{ required: true, whitespace: true, message: '请填写设备名称' }]}>
               <Input placeholder="如：1 号主变" aria-label="设备名称" />
             </Form.Item>
@@ -249,13 +268,36 @@ export function DeviceManagePage() {
             >
               <InputNumber style={{ width: '100%' }} min={1} max={247} precision={0} placeholder="1-247" aria-label="从站地址" />
             </Form.Item>
+            <Form.Item name="model_id" label="型号">
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder="可选：寄存器管理系统里的产品"
+                aria-label="型号"
+                loading={models.loading}
+                options={[
+                  ...models.items.map((item) => ({ value: item.id, label: modelLabel(item), disabled: !item.active })),
+                  // 正在编辑的这一台选着的型号不在清单里了（那边删了产品、或者连不上）：也列出来，不然下拉框里只显示一个编号
+                  ...(editing?.model_id && !models.items.some((item) => item.id === editing.model_id)
+                    ? [{ value: editing.model_id, label: `${editing.model_name || editing.model_id}（清单里已经没有这个型号）` }]
+                    : []),
+                ]}
+                popupMatchSelectWidth={false}
+              />
+            </Form.Item>
             <Form.Item name="location" label="设备位置">
               <Input placeholder="如：1 号车间" aria-label="设备位置" />
             </Form.Item>
-            <Form.Item name="desc" label="描述">
+            <Form.Item name="desc" label="描述" className="col-span-2">
               <Input placeholder="可选" aria-label="描述" />
             </Form.Item>
           </div>
+          {models.source === 'local' && (
+            <p className="mb-3 text-xs leading-[18px] text-warning" title={models.note} data-testid="device-models-local">
+              连不上寄存器管理系统，型号只列出本机存过清单的那几个
+            </p>
+          )}
           <div className="flex gap-2">
             <Button type="primary" htmlType="submit" icon={<Save />} loading={saving}>
               保存设备

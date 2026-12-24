@@ -6,10 +6,12 @@
  */
 import { on } from '../lib/hmi'
 import { createStore } from '../lib/store'
+import type { SerialLogDisplay } from '../api'
 
 export type Direction = 'tx' | 'rx' | 'info' | 'warn'
 export type LogTab = 'raw' | 'diagnostic' | 'stats'
-export type DisplayMode = 'ascii' | 'hex'
+/** 终端的显示方式。2026-12-23 起保存下来的串口日志文件跟着它走，所以类型和后台方法的参数（api.ts）是同一个 */
+export type DisplayMode = SerialLogDisplay
 
 export interface LogLine {
   id: number

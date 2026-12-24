@@ -16,6 +16,8 @@ import random
 import time
 
 # Modbus 功能码
+import threading
+
 FC_READ_HOLDING = 0x03
 FC_WRITE_SINGLE = 0x06
 
@@ -37,6 +39,31 @@ def type_to_reg_count(type_name: str) -> int:
     if type_name in ("uint32", "int32", "float32"):
         return 2
     return 1
+
+
+def param_reg_count(param: dict) -> int:
+    """参数 → 寄存器数量。字节串参数按 len（字节数）折算，其余按 type"""
+    if param.get("type") == "bytes":
+        length = int(param.get("len") or 6)
+        return max(1, (length + 1) // 2)
+    return type_to_reg_count(param["type"])
+
+
+def format_bytes_value(data: list[int]) -> str:
+    """字节串读数的显示：HEX 为主，全部字节都可打印时附 ASCII（2026-12-21 用户定的）"""
+    hex_part = " ".join(f"{b:02X}" for b in data)
+    ascii_part = "".join(chr(b) for b in data if 0x20 <= b <= 0x7E)
+    if data and len(ascii_part) == len(data):
+        return f"{hex_part}（ASCII：{ascii_part}）"
+    return hex_part
+
+
+def _hex_to_bytes(text) -> list[int] | None:
+    """HEX 文本 → 字节列表；带空格也收，奇数位 / 有非十六进制字符返回 None"""
+    clean = str(text or "").strip().replace(" ", "").upper()
+    if not clean or len(clean) % 2 or not all(c in "0123456789ABCDEF" for c in clean):
+        return None
+    return [int(clean[i:i + 2], 16) for i in range(0, len(clean), 2)]
 
 
 def crc16(data: list[int]) -> int:
@@ -94,6 +121,24 @@ def build_read_frame(slave_id: int, address: str, reg_count: int) -> list[int]:
     return append_crc(frame)
 
 
+FC_WRITE_MULTI = 0x10
+
+
+def build_write_multiple_frame(slave_id: int, address: str, data: list[int]) -> list[int]:
+    """生成写多寄存器请求帧（功能码 16）。字节串参数用：字节数不足偶数补 0x00"""
+    addr = parse_address(address)
+    qty = max(1, (len(data) + 1) // 2)
+    payload = list(data) + [0x00] * (qty * 2 - len(data))
+    frame = [
+        slave_id & 0xFF,
+        FC_WRITE_MULTI,
+        (addr >> 8) & 0xFF, addr & 0xFF,
+        (qty >> 8) & 0xFF, qty & 0xFF,
+        len(payload) & 0xFF,
+    ] + payload
+    return append_crc(frame)
+
+
 def build_write_frame(slave_id: int, address: str, value: int) -> list[int]:
     """生成写单寄存器请求帧（功能码 06）"""
     addr = parse_address(address)
@@ -104,6 +149,44 @@ def build_write_frame(slave_id: int, address: str, value: int) -> list[int]:
         (value >> 8) & 0xFF, value & 0xFF,
     ]
     return append_crc(frame)
+
+
+def encode_write_data(param: dict, eng_value) -> list[int]:
+    """把要写的工程值按参数的类型编成寄存器里的字节（2 个或 4 个），和 parse_read_response 读的那一头对得上：
+    float32 是 IEEE754 大端；其余先按小数位放大成整数，一个寄存器的给高、低两字节，两个寄存器的给 4 个字节（负数是补码）。
+    eng_value 不是数字时抛 ValueError（2026-12-22 加的：设备读写页、设备寄存器页要写数值参数）"""
+    kind = param["type"]
+    if kind == "float32":
+        try:
+            return float32_to_bytes(float(eng_value))
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("要写的值得是数字") from None
+    try:
+        raw = round(float(eng_value) * 10 ** int(param.get("decimals", 0)))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("要写的值得是数字") from None
+    if param_reg_count(param) == 2:
+        return [(raw >> 24) & 0xFF, (raw >> 16) & 0xFF, (raw >> 8) & 0xFF, raw & 0xFF]
+    return [(raw >> 8) & 0xFF, raw & 0xFF]
+
+
+# Modbus 异常响应（[slave, 功能码 + 0x80, 异常码, CRC]）里异常码的意思：写参数被拒绝时告诉用户是哪一种
+EXCEPTION_TEXT = {
+    0x01: "不支持这个功能",
+    0x02: "非法数据地址",
+    0x03: "非法数据值",
+    0x04: "设备故障",
+    0x05: "已经收到，处理时间较长",
+    0x06: "设备忙，稍后再试",
+}
+
+
+def _refused_text(resp: list[int], frame: list[int]) -> str:
+    """回包是针对这一帧的异常响应时，返回给用户看的一句话；不是返回空串"""
+    if len(resp) == 5 and resp[0] == frame[0] and resp[1] == (frame[1] | 0x80):
+        code = resp[2]
+        return f"设备拒绝了这次写入（Modbus 异常 {code:02X}：{EXCEPTION_TEXT.get(code, '未知原因')}）"
+    return ""
 
 
 # 国网协议（表计通信标识）
@@ -133,7 +216,7 @@ def parse_gw_read_response(resp: list[int]) -> dict | None:
         [2]    byte count (0x0F = 15)
         [3..7] 头(5 字节，协议固定，目前不使用)
         [8]    通讯地址
-        [9]    波特率代码（0=2400 / 1=4800 / 2=9600 / 3=19200）
+        [9]    波特率代码（0=2400 / 1=4800 / 2=9600 / 3=19200；用户自己加的见 service/gw_baud.py）
         [10]   奇偶校验代码（0=无 / 1=奇 / 2=偶）
         [11..12] 年（LE 2 字节，如 0x07EA = 2026）
         [13]   月
@@ -213,8 +296,10 @@ def build_gw_write_baud_frame(slave_id: int, baud_code: int) -> list[int]:
 
     例：slave=2, baud=9600(2) → 02 66 06 02 20 02 20 01 02 <CRC>
     """
-    if baud_code not in (0, 1, 2, 3):
-        raise ValueError(f"baud_code 必须是 0/1/2/3，得到 {baud_code}")
+    # 编码写进设备的是一个字节：标准的 0～3，用户自己加的可以是别的（2026-12-22 用户提的"波特率新增 4 作为用户扩展"；
+    # 这个编码在不在全表里，在 gw.py 的 write_comm 里查）
+    if isinstance(baud_code, bool) or not isinstance(baud_code, int) or not 0 <= baud_code <= 0xFF:
+        raise ValueError(f"baud_code 必须是 0～255 的整数，得到 {baud_code}")
     return _build_gw_write_frame(slave_id, GW_WRITE_HEADER_BAUD, [baud_code & 0xFF])
 
 
@@ -897,7 +982,7 @@ def simulate_read_response(frame: list[int], param: dict) -> dict:
     在参数 min/max 范围内生成随机工程值，按 type 编码进响应帧。
     """
     slave_id = frame[0]
-    reg_count = type_to_reg_count(param["type"])
+    reg_count = param_reg_count(param)
     byte_count = reg_count * 2
 
     # min/max 可能为空字符串（参数页选填），需容错
@@ -911,6 +996,12 @@ def simulate_read_response(frame: list[int], param: dict) -> dict:
     if min_val > max_val:
         min_val, max_val = max_val, min_val
     eng_value = min_val + random.random() * (max_val - min_val)
+
+    if param["type"] == "bytes":
+        length = int(param.get("len") or 6)
+        data_bytes = [0x41 + (i % 26) for i in range(length)]
+        resp = append_crc([slave_id, FC_READ_HOLDING, byte_count] + data_bytes)
+        return {"resp": resp, "raw_value": 0.0, "eng_value": format_bytes_value(data_bytes)}
 
     if param["type"] == "float32":
         data_bytes = float32_to_bytes(eng_value)
@@ -935,7 +1026,7 @@ def simulate_read_response(frame: list[int], param: dict) -> dict:
 
 def parse_read_response(resp: list[int], param: dict) -> dict:
     """解析读响应，提取原始值并按 decimals 缩放为工程值。"""
-    reg_count = type_to_reg_count(param["type"])
+    reg_count = param_reg_count(param)
     data_bytes = resp[3:3 + reg_count * 2]
     decimals = int(param.get("decimals", 0))
 
@@ -944,18 +1035,30 @@ def parse_read_response(resp: list[int], param: dict) -> dict:
     if len(data_bytes) < expected:
         data_bytes = list(data_bytes) + [0] * (expected - len(data_bytes))
 
+    if param["type"] == "bytes":
+        # 字节串：按参数的 len 取字节，显示成 HEX、能解出 ASCII 就附上（2026-12-21 用户定的）
+        length = int(param.get("len") or 6)
+        return {"raw_value": 0.0, "eng_value": format_bytes_value(data_bytes[:length])}
+
     if param["type"] == "float32":
         raw_value = bytes_to_float32(data_bytes)
         eng_value = round(raw_value, decimals)
     elif reg_count == 1:
         raw_value = (data_bytes[0] << 8) | data_bytes[1]
+        if param["type"] == "int16" and raw_value >= 0x8000:
+            raw_value -= 0x10000  # 有符号的 16 位：负数是补码（2026-12-22 改的：以前一律按无符号算，-5 读成 65531）
         eng_value = round(raw_value / (10 ** decimals), decimals)
     else:
         raw_value = (data_bytes[0] << 24) | (data_bytes[1] << 16) | \
                     (data_bytes[2] << 8) | data_bytes[3]
+        if param["type"] == "int32" and raw_value >= 0x80000000:
+            raw_value -= 0x100000000  # 同上，32 位的
         eng_value = round(raw_value / (10 ** decimals), decimals)
 
     return {"raw_value": raw_value, "eng_value": eng_value}
+
+
+_IO_LOCK = threading.Lock()   # 全进程一把收发锁：轮询线程和参数写入的 RPC 不把两帧挤在同一条串口上（2026-12-21 加的）
 
 
 class ModbusProtocol:
@@ -1027,9 +1130,15 @@ class ModbusProtocol:
         hex_frame = " ".join(f"{b:02X}" for b in frame)
         self._log("tx", "TX", hex_frame)
 
-        # 有串口管理器 → 走真实/模拟串口收发
-        if self._serial_manager and self._serial_manager.is_connected:
-            resp_bytes = self._serial_manager.transact(bytes(frame))
+        # 注入了串口管理器就只走它：没连上时按"没应答"处理，不去走下面的纯模拟（2026-12-22 改的：
+        # 以前没连上会回模拟出来的假数据——读到一半串口被拔掉时，后面的参数全是编的数）
+        if self._serial_manager is not None:
+            if not self._serial_manager.is_connected:
+                self._log("rx", "TIMEOUT", "串口未连接")
+                return {"type": "timeout"}
+            # 锁包住整个一问一答：两条帧不会交错（2026-12-21 加的）
+            with _IO_LOCK:
+                resp_bytes = self._serial_manager.transact(bytes(frame))
             if resp_bytes is None or len(resp_bytes) == 0:
                 self._log("rx", "TIMEOUT", f"等待 {CONFIG['timeout_ms']}ms 无响应")
                 # 累计请求失败次数（用于稳定的累计丢包率）
@@ -1077,7 +1186,8 @@ class ModbusProtocol:
         if self.connection_state != "connected":
             return {"ok": False, "error": "串口未连接", "retried": 0}
 
-        reg_count = type_to_reg_count(param["type"])
+        # 按参数算寄存器数（字节串按长度折算）：以前这里只按类型算，字节串永远只读一个寄存器（2026-12-22 改的）
+        reg_count = param_reg_count(param)
         last_error = ""
         retried = 0
 
@@ -1159,15 +1269,18 @@ class ModbusProtocol:
         # 分组：地址连续（前一个的末地址 >= 后一个的起始地址 - 间隔阈值）的合并
         # 间隔阈值：允许小间隔（如 2 寄存器以内）也合并，减少请求次数
         GAP_THRESHOLD = 4  # 寄存器间隔 <= 4 也合并
+        MAX_REGS = 125  # Modbus 单次最多读 125 个寄存器
         groups: list[list[dict]] = []
         for p in sorted_params:
             addr = parse_address(p["address"])
-            regs = type_to_reg_count(p["type"])
-            end = addr + regs
+            regs = param_reg_count(p)
             if groups:
                 last_p = groups[-1][-1]
-                last_end = parse_address(last_p["address"]) + type_to_reg_count(last_p["type"])
-                if addr - last_end <= GAP_THRESHOLD:
+                last_end = parse_address(last_p["address"]) + param_reg_count(last_p)
+                # 连着的一串凑满 125 个寄存器就另起一组，不然这一组末尾的参数读不全（2026-12-22 改的：
+                # 以前是整组截到 125，后面那些报"数据长度不足"；设备寄存器页一次读一个型号的全部寄存器才会碰到）
+                span = addr + regs - parse_address(groups[-1][0]["address"])
+                if addr - last_end <= GAP_THRESHOLD and span <= MAX_REGS:
                     groups[-1].append(p)
                     continue
             groups.append([p])
@@ -1180,10 +1293,10 @@ class ModbusProtocol:
                 time.sleep(0.3)
             start_addr = parse_address(group[0]["address"])
             last_p = group[-1]
-            total_regs = parse_address(last_p["address"]) + type_to_reg_count(last_p["type"]) - start_addr
+            total_regs = parse_address(last_p["address"]) + param_reg_count(last_p) - start_addr
 
-            # Modbus 单次最多读 125 寄存器
-            total_regs = min(total_regs, 125)
+            # Modbus 单次最多读 125 个寄存器（上面分组时已经按它切开了；这一行只管单个参数自己就超长的极端情况）
+            total_regs = min(total_regs, MAX_REGS)
 
             frame = build_read_frame(self.slave_id, group[0]["address"], total_regs)
             transact_result = self._transact_once(frame, None, is_write=False)
@@ -1218,7 +1331,7 @@ class ModbusProtocol:
                 p_addr = parse_address(p["address"])
                 offset = p_addr - start_addr  # 寄存器偏移
                 byte_offset = offset * 2      # 字节偏移
-                reg_count = type_to_reg_count(p["type"])
+                reg_count = param_reg_count(p)
                 # 构造伪响应给 parse_read_response（它需要 [slave, FC, byteCount, data...]）
                 p_data = resp_data[byte_offset:byte_offset + reg_count * 2]
                 if len(p_data) < reg_count * 2:
@@ -1230,31 +1343,58 @@ class ModbusProtocol:
 
         return result
 
-    def write_param(self, param: dict, eng_value: float) -> dict:
-        """写入单个参数（功能码 06）。含断线检测、超时重试、echo 校验。"""
+    def write_param(self, param: dict, eng_value) -> dict:
+        """写入单个参数。含断线检测、超时重试、回包校验。
+
+        一个寄存器的（uint8 / int16 / uint16 / bool）用功能码 06；字节串和要占两个寄存器的（int32 / uint32 / float32）
+        用功能码 16 写多寄存器（2026-12-22 改的：以前 32 位的也走 06，只写出去低 16 位）。
+        bytes 类型时 eng_value 传 HEX 文本，长度要和参数的 len 一致（2026-12-21 用户定的）；别的类型传数字。
+        """
         if self.connection_state != "connected":
             return {"ok": False, "error": "串口未连接", "retried": 0}
 
-        decimals = int(param.get("decimals", 0))
-        scale = 10 ** decimals
-        raw_value = round(float(eng_value) * scale)
+        if param.get("type") == "bytes":
+            # 字节串参数（功能码 16 写多寄存器）：eng_value 传 HEX 文本，长度要和参数的 len 一致（2026-12-21 用户定的）
+            data = _hex_to_bytes(eng_value)
+            length = int(param.get("len") or 6)
+            if data is None:
+                return {"ok": False, "error": "内容要是偶数位的十六进制（如 C1C408200004）", "retried": 0}
+            if len(data) != length:
+                return {"ok": False, "error": f"长度要是 {length} 字节（现在是 {len(data)}）", "retried": 0}
+            frame = build_write_multiple_frame(self.slave_id, param["address"], data)
+        else:
+            try:
+                data = encode_write_data(param, eng_value)
+            except ValueError as e:
+                return {"ok": False, "error": str(e), "retried": 0}
+            if len(data) == 4:
+                frame = build_write_multiple_frame(self.slave_id, param["address"], data)
+            else:
+                frame = build_write_frame(self.slave_id, param["address"], (data[0] << 8) | data[1])
 
+        multi = frame[1] == FC_WRITE_MULTI  # 功能码 16 的回包不是整帧原样回来，见下面的校验
         last_error = ""
         retried = 0
 
         for attempt in range(CONFIG["max_retries"] + 1):
-            frame = build_write_frame(self.slave_id, param["address"], raw_value)
             result = self._transact_once(frame, None, is_write=True)
 
             if result["type"] == "ok":
-                # 写响应 = echo，校验是否与请求一致
-                if result["resp"] != frame:
-                    last_error = "写响应与请求不匹配"
-                    if attempt < CONFIG["max_retries"]:
-                        retried += 1
-                        continue
-                    return {"ok": False, "error": last_error, "retried": retried}
-                return {"ok": True, "frame": frame, "response": result["resp"], "retried": retried}
+                resp = result["resp"]
+                # 写响应要和请求对得上。功能码 06：回包就是请求帧；功能码 16：回包是从站、功能码、起始地址、
+                # 寄存器数量这 6 个字节加 CRC（8 个字节）。以前只认"整帧原样回来"，真设备回 16 的回包时
+                # 每次都被判成不匹配（2026-12-22 改的）
+                if resp == frame or (multi and len(resp) == 8 and resp[:6] == frame[:6]):
+                    return {"ok": True, "frame": frame, "response": resp, "retried": retried}
+                refused = _refused_text(resp, frame)
+                if refused:
+                    # 设备明确拒绝了（异常响应）：重发也是一样，不再重试
+                    return {"ok": False, "error": refused, "retried": retried}
+                last_error = "写响应与请求不匹配"
+                if attempt < CONFIG["max_retries"]:
+                    retried += 1
+                    continue
+                return {"ok": False, "error": last_error, "retried": retried}
 
             if result["type"] == "timeout":
                 last_error = "从站无响应（超时）"

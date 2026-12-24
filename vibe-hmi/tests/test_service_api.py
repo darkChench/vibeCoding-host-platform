@@ -12,11 +12,12 @@ import json
 import struct
 import threading
 import time
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import pytest
 
 from src import history_db
+from src import store as store_module
 from src.protocol import modbus_protocol as mp
 from src.serial import serial_manager as sm_module
 from src.service import api, rpc
@@ -439,6 +440,22 @@ class TestDevicesAndParams:
         assert saved["ok"] and saved["param"]["status"] == "是"
         with pytest.raises(rpc.RpcError, match="状态展示必须是"):
             backend.methods["param.save"]({"device_id": "dev-1", "param": dict(base, name="x1", status="maybe")})
+
+    def test_param_unit_is_optional_and_blank_becomes_dash(self, backend, monkeypatch):
+        """单位可以不填（2026-12-20 用户提的：没有单位的参数不强制填 "-"）：没填、空的、只有空格的都存成 "-"，
+        不再报"单位不能为空"；填了的照原样存。校验用真的 store.Store.validate_param（绑在替身上）"""
+        monkeypatch.setattr(api.store, "validate_param",
+                            MethodType(store_module.Store.validate_param, api.store), raising=False)
+        monkeypatch.setattr(api.store, "save_params", lambda: None, raising=False)
+        monkeypatch.setattr(api.store, "linked_members", lambda link, exclude=None: [], raising=False)
+        base = {"display": "计数", "category": "配置参数", "type": "uint16", "access": "只读"}
+        for name, address, extra in (("counter", "3000", {"unit": ""}), ("counter2", "3002", {"unit": "   "}),
+                                     ("counter3", "3004", {})):
+            saved = backend.methods["param.save"]({"device_id": "dev-1", "param": dict(base, name=name, address=address, **extra)})
+            assert saved["ok"], saved
+            assert saved["param"]["unit"] == "-"
+        saved = backend.methods["param.save"]({"device_id": "dev-1", "param": dict(base, name="temp2", address="3006", unit="℃")})
+        assert saved["ok"] and saved["param"]["unit"] == "℃"
 
     def test_policy_and_unacknowledged_alarms(self, backend):
         """设备总览页要显示的数字：离线阈值、未确认报警"""

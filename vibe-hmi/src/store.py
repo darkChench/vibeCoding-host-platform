@@ -56,8 +56,13 @@ DEFAULT_PARAMS = [
 
 # 默认设备列表
 DEFAULT_DEVICES = [
-    {"id": "dev-001", "name": "设备1", "slave_id": 1, "desc": "主设备", "location": ""},
+    {"id": "dev-001", "name": "设备1", "slave_id": 1, "desc": "主设备", "location": "",
+     # 型号（2026-12-22 加的）：寄存器管理系统里的产品，设备寄存器页按它带出寄存器清单。空串是还没选
+     "model_id": "", "model_name": ""},
 ]
+
+# 参数定义里"按钮展示""关联到设备读写"两个下拉的取值（2026-12-22 加的；和曲线展示、状态展示一样是 是 / 否）
+PARAM_FLAGS = ("是", "否")
 
 # 默认报警记录（Ticket 07 报警记录页用）
 DEFAULT_ALARMS = [
@@ -144,6 +149,10 @@ class Store:
                     data = json.load(f)
                     if isinstance(data, list) and data:
                         self.devices = data
+                        # 加"型号"之前存下来的设备没有这两个键：补上空的（还没选型号）
+                        for device in self.devices:
+                            device.setdefault("model_id", "")
+                            device.setdefault("model_name", "")
                         return
         except Exception:
             pass
@@ -159,7 +168,8 @@ class Store:
         except Exception:
             pass
 
-    def add_device(self, name: str, slave_id: int, desc: str = "", location: str = "") -> str:
+    def add_device(self, name: str, slave_id: int, desc: str = "", location: str = "",
+                   model_id: str = "", model_name: str = "") -> str:
         """新增设备，返回 device_id"""
         # 生成唯一 id
         max_num = 0
@@ -172,22 +182,36 @@ class Store:
                     pass
         device_id = f"dev-{max_num + 1:03d}"
         self.devices.append({"id": device_id, "name": name, "slave_id": slave_id,
-                             "desc": desc, "location": location})
+                             "desc": desc, "location": location,
+                             "model_id": model_id, "model_name": model_name})
         self.params[device_id] = []
         self.save_devices()
         self.save_params()
         return device_id
 
-    def update_device(self, device_id: str, name: str, slave_id: int, desc: str = "", location: str = ""):
-        """更新设备信息"""
+    def update_device(self, device_id: str, name: str, slave_id: int, desc: str = "", location: str = "",
+                      model_id: str | None = None, model_name: str | None = None):
+        """更新设备信息。型号两项不给（None）就不动——旧的 PySide6 界面改设备时不知道有型号，不能把它清掉"""
         for d in self.devices:
             if d["id"] == device_id:
                 d["name"] = name
                 d["slave_id"] = slave_id
                 d["desc"] = desc
                 d["location"] = location
+                if model_id is not None:
+                    d["model_id"] = model_id
+                    d["model_name"] = model_name or ""
                 break
         self.save_devices()
+
+    def set_model(self, device_id: str, model_id: str, model_name: str = ""):
+        """给设备选型号（设备寄存器页里补选时用；改了两项就存一次盘）"""
+        for d in self.devices:
+            if d["id"] == device_id:
+                d["model_id"] = model_id
+                d["model_name"] = model_name or ""
+                self.save_devices()
+                return
 
     def delete_device(self, device_id: str):
         """删除设备 + 该设备的参数"""
@@ -290,6 +314,11 @@ class Store:
         out += [p for p in params if p.get("category") != "采样参数" and p.get("status") == "是"]
         return out
 
+    def devrw_params(self, device_id: str = None) -> list[dict]:
+        """「设备读写」页的参数：关联到设备读写（devrw 是"是"）的那几条，按参数表里的次序（2026-12-22 加的）。
+        设备寄存器页看的是一个型号的全部寄存器，这一页只看用户挑出来的这几条"""
+        return [p for p in self._cur_params(device_id) if p.get("devrw") == "是"]
+
     def filtered_params(self, device_id: str = None) -> list[dict]:
         """按当前筛选条件过滤后的参数列表"""
         params = self._cur_params(device_id)
@@ -347,14 +376,37 @@ class Store:
             except ValueError:
                 errors["address"] = "地址格式非法（十进制如 1000，或 16 进制如 0x03E8）"
 
-        if data.get("type") not in ("uint8", "int16", "uint16", "int32", "uint32", "float32", "bool"):
+        if data.get("type") not in ("uint8", "int16", "uint16", "int32", "uint32", "float32", "bool", "bytes"):
             errors["type"] = "数据类型非法"
+
+        if data.get("type") == "bytes":
+            # 字节串参数要带长度（字节数），读 / 写按它折算寄存器数（2026-12-21 用户定的）
+            try:
+                if not 1 <= int(data.get("len") or 6) <= 246:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors["len"] = "长度（字节）要是 1～246 的整数"
 
         if data.get("access") not in ("只读", "只写", "读写"):
             errors["access"] = "访问权限非法"
 
-        if not data.get("unit", "").strip():
-            errors["unit"] = "单位不能为空"
+        # "按钮展示""关联到设备读写"（2026-12-22 加的）：没给按"否"。按钮展示是"是"的参数在设备读写页画成开关，
+        # 所以要能写、不能是字节串，并且一定关联到设备读写（界面上选了按钮展示，关联自动变成"是"）
+        button = data.get("button") or "否"
+        linked = data.get("devrw") or "否"
+        if button not in PARAM_FLAGS:
+            errors["button"] = "按钮展示必须是 是 / 否"
+        if linked not in PARAM_FLAGS:
+            errors["devrw"] = "关联到设备读写必须是 是 / 否"
+        if button == "是":
+            if data.get("access") == "只读":
+                errors["button"] = "只读的参数不能当开关，访问权限改成读写或只写"
+            elif data.get("type") == "bytes":
+                errors["button"] = "字节串参数不能当开关"
+            if linked != "是":
+                errors["devrw"] = "当开关的参数要关联到设备读写"
+
+        # 单位可以不填（2026-12-20 用户提的：没有单位的参数不强制填 "-"）；存的时候空的写成 "-"（api.py 的 _clean_param）
 
         try:
             decimals = int(data.get("decimals", 0))

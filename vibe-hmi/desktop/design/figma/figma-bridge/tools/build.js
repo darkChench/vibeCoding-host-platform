@@ -126,8 +126,11 @@ function buildPages() {
   execFileSync('node', [path.join(__dirname, 'gen-pages.js')], { cwd: ROOT, encoding: 'utf8' });
   const steps = [];
   for (const key of pageKeys()) {
-    if (only.length && !only.includes(key)) continue;
     const spec = readPage(path.join(ROOT, 'design', 'pages', key + '.json'));
+    // 只推几页：规格文件名（overview）、规格的 key（P01_overview）或者它们的前缀（P01）都认。
+    // 2026-12-22 之前只认文件名，README 里写的 P01,P04 匹配不上，清单里的页被悄悄跳掉（那天晚上只推进去组件页那 2 步）
+    const wanted = (name) => only.some((o) => name === o || name.startsWith(o));
+    if (only.length && !wanted(key) && !wanted(spec.key || '')) continue;
     // 规格写了 themes 就只推那几套(工业主题的提案只推工业浅色、工业深色);没写的照旧浅色、深色各一份
     for (const theme of spec.themes || ['light', 'dark']) {
       const tokens = readTokens(theme);

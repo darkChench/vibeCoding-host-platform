@@ -129,12 +129,19 @@ export function registerIpc(
   })
 
   // ===== 导出 =====
-  // 界面拿不到文件对话框：由这里弹"另存为"并把文字写进用户选的文件。写什么内容由界面（或后台）决定
-  ipcMain.handle(IPC.saveFile, async (event, options: unknown): Promise<CallResult<SaveFileResult>> => {
+  // 界面拿不到文件对话框：由这里弹"另存为"。
+  // saveFile：主进程把界面给的文字写进用户选的文件（导出报警这类小东西）
+  // pickSavePath：只把选好的路径交给界面，文件由后台直接写——历史数据的 CSV 能有几百 MB，不经界面和主进程的手
+  const askWhereToSave = async (
+    event: IpcMainInvokeEvent,
+    options: unknown,
+    needsContent: boolean
+  ): Promise<CallResult<SaveFileResult>> => {
     const invalid = (message: string): CallResult<SaveFileResult> => ({ ok: false, error: { code: -32602, message } })
     if (event.senderFrame !== event.sender.mainFrame) return invalid('无效的调用')
-    if (!isRecord(options) || typeof options.name !== 'string' || typeof options.content !== 'string') {
-      return invalid('saveFile 的参数不对：需要 name 和 content')
+    if (!isRecord(options)) return invalid('参数不对：需要 name')
+    if (typeof options.name !== 'string' || (needsContent && typeof options.content !== 'string')) {
+      return invalid(needsContent ? 'saveFile 的参数不对：需要 name 和 content' : 'pickSavePath 的参数不对：需要 name')
     }
     if (options.filters !== undefined && !isFilters(options.filters)) return invalid('filters 的格式不对')
     const dialogOptions = {
@@ -147,12 +154,26 @@ export function registerIpc(
       const owner = target ? BrowserWindow.fromWebContents(target) : null
       const chosen = owner ? await dialog.showSaveDialog(owner, dialogOptions) : await dialog.showSaveDialog(dialogOptions)
       if (chosen.canceled || !chosen.filePath) return { ok: true, result: { canceled: true } }
-      await writeFile(chosen.filePath, options.content, 'utf-8')
       return { ok: true, result: { canceled: false, path: chosen.filePath } }
     } catch (error: unknown) {
       return { ok: false, error: toFailure(error) }
     }
+  }
+
+  ipcMain.handle(IPC.saveFile, async (event, options: unknown): Promise<CallResult<SaveFileResult>> => {
+    const answer = await askWhereToSave(event, options, true)
+    if (!answer.ok || answer.result.canceled) return answer
+    try {
+      await writeFile(answer.result.path, (options as { content: string }).content, 'utf-8')
+      return answer
+    } catch (error: unknown) {
+      return { ok: false, error: toFailure(error) }
+    }
   })
+
+  ipcMain.handle(IPC.pickSavePath, (event, options: unknown): Promise<CallResult<SaveFileResult>> =>
+    askWhereToSave(event, options, false)
+  )
 
   ipcMain.handle(IPC.showItem, (event, path: unknown): boolean => {
     if (event.senderFrame !== event.sender.mainFrame || typeof path !== 'string') return false

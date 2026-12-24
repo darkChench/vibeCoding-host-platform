@@ -1,6 +1,8 @@
 import { call } from './lib/hmi'
 import { runJob } from './lib/jobs'
-import type { SerialStats } from '../../shared/protocol'
+import type { ExtCommandItem, SendFormat, SendHistoryItem, SerialAutoStatus, SerialStats } from '../../shared/protocol'
+
+export type { ExtCommandItem, SendFormat, SendHistoryItem }
 
 /**
  * 后台方法的类型声明，和 vibe-hmi/src/service/api.py 的方法表一一对应。界面迁移到哪一页就补哪一组。
@@ -25,6 +27,8 @@ export interface SerialState {
   connected: boolean
   port: string
   stats: SerialStats
+  /** 自动发送的现状（2026-12-18） */
+  auto_send: SerialAutoStatus
 }
 
 export interface SerialSettings {
@@ -42,6 +46,9 @@ export interface DeviceSummary {
   desc: string
   location: string
   param_count: number
+  /** 型号（2026-12-22 加的）：寄存器管理系统里的产品——设备寄存器页按它带出寄存器清单。没选是空串 */
+  model_id: string
+  model_name: string
 }
 
 /** 新增、修改设备时填的内容 */
@@ -58,12 +65,18 @@ export interface ParamDef {
   curve: string
   /** 状态展示（是 / 否）：选"是"的参数在实时监控页的"状态监测"一栏按读数 0 / 1 画灯（2026-12-15 加的） */
   status: string
+  /** 按钮展示（是 / 否）：选"是"的在设备读写页画成开关（2026-12-22 加的） */
+  button: string
+  /** 关联到设备读写（是 / 否）：选"是"的出现在设备读写页（2026-12-22 加的） */
+  devrw: string
   unit: string
   decimals: number
   /** 范围的最小值、最大值：能当成数字的存成数字，没填的是空串 */
   min: number | string
   max: number | string
   desc: string
+  /** 长度（字节）：只有 type 是 bytes 的参数有——读、写按它折算寄存器数（2026-12-21 加的） */
+  len?: number
   /** 关联组号：和别的设备上的参数是"同一条定义"（在任何一台设备上改了，关联着的设备一起变）。没关联的没有这个字段 */
   link?: string
   /** 还和哪些设备关联着（设备名）；没关联是空列表。后台返回时带上，不存盘 */
@@ -71,10 +84,11 @@ export interface ParamDef {
 }
 
 /** 新增、修改参数时交给后台的内容：和 ParamDef 相同，只是数字可以写成字符串，没填的可以是 null；关联（link）不交给表单管 */
-export type ParamInput = Omit<ParamDef, 'decimals' | 'min' | 'max' | 'link' | 'link_devices'> & {
+export type ParamInput = Omit<ParamDef, 'decimals' | 'min' | 'max' | 'len' | 'link' | 'link_devices'> & {
   decimals?: number | string | null
   min?: number | string | null
   max?: number | string | null
+  len?: number | string | null
 }
 
 /** 挑选框里的一行：别的设备上的一条定义，带着它已经挂在哪几台、能不能加到这台设备上 */
@@ -138,16 +152,44 @@ export interface HistoryParam {
   unit: string
 }
 
-/**
- * 一条采样记录。value 为 null 表示设备回的不是有限数（传感器没启动时回 NaN；库里存成 NULL）——那也是采到的数据，
- * 历史页的曲线在这一下断开、导出时写 NaN。读失败的采样不进历史库
- */
-export interface HistoryRow {
-  param_name: string
-  /** YYYY-MM-DD HH:MM:SS.mmm（本地时间） */
-  timestamp: string
-  value: number | null
+/** 历史页的一条曲线：times 是毫秒（本地时间），和 values 一一对应 */
+export interface HistorySeries {
+  name: string
+  times: number[]
+  /** 读数；null 表示设备回的不是有限数（传感器没启动时回 NaN；库里存成 NULL）——那也是采到的数据，曲线在这一下断开、导出时写 NaN */
+  values: (number | null)[]
 }
+
+/**
+ * 查询历史数据的结果（history.query，是任务）。每个参数一条曲线，点数不超过上限：2026-12-23 之前是一条采样一个对象、
+ * 有多少给多少，长期运行的机器上"近7天"有两千多万条、2 GB，把主进程撑死过。
+ * 值是文字的（字节串参数）曲线里没有点。读失败的采样不进历史库
+ */
+export interface HistoryQueryResult {
+  /** 符合条件的采样条数（抽样之前的） */
+  count: number
+  /** 有曲线的点数超过了上限，后台抽样过（留首、尾、最小、最大和断点） */
+  sampled: boolean
+  max_points: number
+  /** 照选中的顺序；这段时间里一条数据都没有的参数不出现 */
+  series: HistorySeries[]
+}
+
+/** 导出 CSV 的结果（history.export，是任务） */
+export interface HistoryExportResult {
+  /** 写了多少条采样 */
+  rows: number
+  /** 多少行（时间点） */
+  times: number
+  /** 多少列参数 */
+  params: number
+}
+
+/** 查询历史数据的参数：设备、采样点位、起止时间（两个都要给） */
+export type HistoryQuery = TimeRange & { device_id: string; param_names: string[] }
+
+/** 历史数据的查询和导出最多等多久："近7天"要把两千多万条采样扫一遍 */
+const HISTORY_JOB_TIMEOUT_MS = 30 * 60_000
 
 /** 一段时间（本地时间，YYYY-MM-DD HH:MM:SS）。查询时两个都要给；统计、删除时不给就是全部 */
 export interface TimeRange {
@@ -280,7 +322,7 @@ export interface GwFailure {
 export interface GwCommValues {
   /** 想让设备变成的通信地址（1～247） */
   addr: number
-  /** 0=2400 1=4800 2=9600 3=19200 */
+  /** 波特率代码：标准的 0=2400 1=4800 2=9600 3=19200，加上用户自己加的（gw.baudOptions 给全表） */
   baud_code: number
   /** 0=无校验 1=奇校验 2=偶校验 */
   parity_code: number
@@ -293,18 +335,6 @@ export interface GwCommResult extends GwCommValues {
   /** 写入时帧里用的从机地址（设备当时的地址） */
   slave?: number
   log: GwLogItem[]
-}
-
-/** 设备基本信息标识 */
-export interface GwDeviceValues {
-  model: string
-  /** 厂商代码，4 个十六进制字符，如 C1C4 */
-  vendor: string
-  /** 版本标签，小写字母 a～z */
-  ver_label: string
-  /** 版本号，"01"～"10" */
-  ver_num: string
-  serial: number
 }
 
 /** 读出来的设备基本信息。表计 ID 在这里拆成了各个字段 */
@@ -397,6 +427,9 @@ export interface RegmgrRegister {
   unitSymbol: string
   note: string
   active: boolean
+  /** 一级、二级分类的名字（2026-12-22 起清单里带着；没标的是空串） */
+  cat1: string
+  cat2: string
 }
 
 /** 清单里的一行：寄存器、对应出来的参数（字符串、字节数组这类是 null）、不能导入的原因（能导入是 null） */
@@ -422,6 +455,87 @@ export interface RegmgrImportResult {
   skipped: { name: string; reason: string }[]
 }
 
+/** 国网配置波特率下拉里的一项：标准的是 0～3，用户自己加的 custom 是 true（2026-12-22 加的） */
+export interface GwBaudOption {
+  /** 写进设备的编码 */
+  code: number
+  /** 波特率（bps） */
+  rate: number
+  custom: boolean
+}
+
+/** 设备读写页、设备寄存器页上的一条读数：读失败 value 是 null、原因在 error；字节串参数的 value 是后台给的一段 HEX 文本 */
+export interface DevRwValue {
+  ok: boolean
+  value: number | string | null
+  error: string
+}
+
+/** 设备读写页某台设备的内容（后台按排好的次序给） */
+export interface DevRwList {
+  device_id: string
+  params: ParamDef[]
+  /** 卡片的次序（参数名） */
+  layout: string[]
+  /** 这份次序是用户自己拖出来的（能"恢复默认排列"） */
+  custom: boolean
+}
+
+/** 写一个参数 / 一条寄存器的结果。写成了后台顺手读回来一个值（value），读不回来是 null、原因在 read_error */
+export type WriteResult =
+  | { ok: true; value: number | string | null; read_error: string }
+  | { ok: false; error: string }
+
+/** 一批读数（设备读写页、设备寄存器页）：键是参数名或寄存器的 id */
+export interface DevRwReadResult {
+  device_id: string
+  /** 读到的时刻（Unix 毫秒） */
+  at: number
+  values: Record<string, DevRwValue>
+}
+
+/** 设备寄存器页里的一条寄存器（本机存着的清单；字段同 RegmgrRegister） */
+export type DevRegsRegister = RegmgrRegister
+
+/** 某台设备在设备寄存器页要的数据 */
+export interface DevRegsView {
+  device_id: string
+  /** 型号：没选是空串 */
+  model: { id: string; name: string }
+  /** 清单是什么时候从寄存器管理系统取回来的（Unix 毫秒）；没存过清单是 null */
+  fetched_at: number | null
+  registers: DevRegsRegister[]
+  /** 一级分类和各有几条，按在清单里第一次出现的次序（没标分类的 name 是空串） */
+  categories: { name: string; count: number }[]
+}
+
+/** 本机存过寄存器清单的型号 */
+export interface DevRegsProduct {
+  id: string
+  name: string
+  model: string
+  fetched_at: number
+  total: number
+}
+
+/** 分类管理页的树：一级分类，children 是它下面的二级分类；used 是用着它的寄存器条数（本机清单里数的） */
+export interface RegCategory {
+  id: string
+  name: string
+  /** 上一级的 id；一级分类是空串 */
+  parent: string
+  used: number
+  children?: RegCategory[]
+}
+
+/** 从寄存器管理系统取回来的分类，摊平成一级、二级；exists 是本机已经有同名的 */
+export interface RegCategoryRemote {
+  cat1: string
+  /** 一级分类自己是空串 */
+  cat2: string
+  exists: boolean
+}
+
 /** 后台轮询（实时监控的数据来源）的状态 */
 export interface PollState {
   running: boolean
@@ -432,6 +546,9 @@ export interface PollState {
   /** 轮询的参数个数 */
   param_count: number
 }
+
+/** 串口页终端的显示方式。2026-12-23 用户定的：保存下来的串口日志文件跟着这个开关走（终端选 ASCII 时文字帧写文字） */
+export type SerialLogDisplay = 'ascii' | 'hex'
 
 /** 串口日志的现状（串口页"日志保存"面板，2026-12-17）。设置存在后台的 config/serial_log.json，不分设备 */
 export interface SerialLogStatus {
@@ -452,6 +569,8 @@ export interface SerialLogStatus {
   last: string
   /** 最近一次写文件失败的原因（没有就是空串） */
   last_error: string
+  /** 终端现在的显示方式（ASCII / HEX）：日志文件跟着它写（2026-12-23 用户定的） */
+  display: SerialLogDisplay
 }
 
 /** "立即保存"写出来的那个文件 */
@@ -474,8 +593,46 @@ export const api = {
     connect: (settings: SerialSettings) => call<{ ok: boolean; error: string }>('serial.connect', { ...settings }),
     disconnect: () => call<{ ok: boolean }>('serial.disconnect'),
     getState: () => call<SerialState>('serial.get_state'),
-    /** 手动发送一帧，hex 形如 "01 03 00 00" */
-    send: (hex: string) => call<{ ok: boolean }>('serial.send', { hex })
+    /**
+     * 手动发送一帧，hex 形如 "01 03 00 00"。带上 entry（发送栏里填的内容、格式、行结束符）就把这一条记进发送历史
+     * （发送栏里手动的、"扩展指令"面板里发的都记；2026-12-18 用户定的）
+     */
+    send: (hex: string, entry?: SendHistoryItem) =>
+      call<{ ok: boolean }>(
+        'serial.send',
+        entry ? { hex, text: entry.text, format: entry.fmt, ending: entry.ending } : { hex }
+      ),
+    /**
+     * 开始自动发送（2026-12-18）：这一帧先发一次，之后每隔 intervalMs 毫秒再发，切到别的页面照发，断开连接才停。
+     * 这一条也记进发送历史。没连上串口、间隔小于 100 时抛错
+     */
+    autoStart: (frame: SendHistoryItem & { hex: string; intervalMs: number }) =>
+      call<SerialAutoStatus>('serial.auto_start', {
+        hex: frame.hex,
+        interval_ms: frame.intervalMs,
+        text: frame.text,
+        format: frame.fmt,
+        ending: frame.ending
+      }),
+    /** 关掉自动发送 */
+    autoStop: () => call<SerialAutoStatus>('serial.auto_stop'),
+    /** 改自动发送的间隔：开着就从现在起按新的算。小于 100 时抛错 */
+    autoSetInterval: (intervalMs: number) =>
+      call<SerialAutoStatus>('serial.auto_set_interval', { interval_ms: intervalMs }),
+    /** 发送历史的列表，最近的在最上（2026-12-18） */
+    sendHistory: async () => (await call<{ items: SendHistoryItem[] }>('serial.send_history')).items,
+    /** 删掉一条（按内容） */
+    sendHistoryRemove: async (text: string) =>
+      (await call<{ items: SendHistoryItem[] }>('serial.send_history_remove', { text })).items,
+    sendHistoryClear: async () => (await call<{ items: SendHistoryItem[] }>('serial.send_history_clear')).items,
+    /** 扩展指令的列表，面板里的次序（2026-12-18 起存在数据目录的 config/ext_commands.json 里） */
+    extCommands: async () => (await call<{ items: ExtCommandItem[] }>('serial.ext_commands')).items,
+    /**
+     * 整个列表换掉：添加、修改、删除、勾选、排序都是界面把整个列表送过来。写不进文件时抛错
+     * （返回的是后台规范化之后的：指令、备注去掉了首尾空白）
+     */
+    extCommandsSet: async (items: ExtCommandItem[]) =>
+      (await call<{ items: ExtCommandItem[] }>('serial.ext_commands_set', { items })).items
   },
   serialLog: {
     /** 串口日志的设置和现状 */
@@ -483,6 +640,8 @@ export const api = {
     /** 改"要不要自动保存"和"多少存一次"（至少给一个），存进后台的配置。返回改完之后的现状 */
     setSettings: (settings: { auto_save?: boolean; max_mb?: number }) =>
       call<SerialLogStatus>('serial_log.set_settings', settings),
+    /** 把终端的 ASCII / HEX 开关告诉后台（日志文件跟着它写）。返回改完之后的现状 */
+    setDisplay: (display: SerialLogDisplay) => call<SerialLogStatus>('serial_log.set_display', { display }),
     /** 立即保存：攒着的行写成一个文件（写完清空）。没有可存的会抛错 */
     saveNow: () => call<SerialLogFile>('serial_log.save_now')
   },
@@ -499,7 +658,11 @@ export const api = {
       (await call<{ deleted: number; device_id: string }>('device.delete', { ids })).deleted,
     /** 把一台设备上移或下移一位（次序是各页设备下拉框、总览列表共用的那一份）；已经在头上了返回 false */
     move: async (params: { device_id: string; direction: 'up' | 'down' }) =>
-      (await call<{ moved: boolean }>('device.move', params)).moved
+      (await call<{ moved: boolean }>('device.move', params)).moved,
+    /** 只改设备的型号（设备寄存器页里给还没选型号的设备补选时用，2026-12-22 加的） */
+    setModel: async (deviceId: string, modelId: string, modelName: string) =>
+      (await call<{ device: DeviceSummary }>('device.set_model', { device_id: deviceId, model_id: modelId, model_name: modelName }))
+        .device
   },
   param: {
     /** 某设备的参数；category 给 "采样参数" / "配置参数" 就只返回那一类 */
@@ -509,6 +672,10 @@ export const api = {
      * （linked_devices 是跟着改的几台）；在其中某台上冲突就整次不保存 */
     save: (params: { device_id: string; param: ParamInput; original_name?: string }) =>
       call<{ ok: true; param: ParamDef; linked_devices?: string[] } | ParamRejection>('param.save', params),
+    /** 写一个字节串参数（功能码 16 写多寄存器）：value 是 HEX 文本，长度要和参数的 len 一致（2026-12-21 加的） */
+    writeParam: (deviceId: string | undefined, name: string, value: string) =>
+      call<{ ok: true } | { ok: false; reason: string; lines: string[] }>('param.write',
+        { device_id: deviceId, name, value }),
     delete: async (params: { device_id: string; names: string[] }) =>
       (await call<{ removed: number }>('param.delete', params)).removed,
     /** 上移、下移一位。返回是否真的移动了（已经在头或尾就不算） */
@@ -546,8 +713,11 @@ export const api = {
     devices: async () => (await call<{ devices: HistoryDevice[] }>('history.devices')).devices,
     params: async (deviceId: string) =>
       (await call<{ params: HistoryParam[] }>('history.params', { device_id: deviceId })).params,
-    query: (query: TimeRange & { device_id: string; param_names: string[] }) =>
-      call<{ rows: HistoryRow[]; count: number }>('history.query', query),
+    /** 曲线数据。后台要扫过全段的采样，所以是任务：结果走 job.done */
+    query: (query: HistoryQuery) => runJob<HistoryQueryResult>('history.query', query, HISTORY_JOB_TIMEOUT_MS),
+    /** 把一段时间的采样导出成 CSV，写到 path（主进程"另存为"选的路径）。后台边读库边写，也是任务 */
+    exportCsv: (query: HistoryQuery & { path: string }) =>
+      runJob<HistoryExportResult>('history.export', query, HISTORY_JOB_TIMEOUT_MS),
     /** 删除前预览：有多少条采样、报警，其中未确认的报警几条 */
     count: (query: TimeRange & { device_id: string }) => call<HistoryCount>('history.count', query),
     /** 删除某设备（在某段时间内）的采样和报警。不可恢复 */
@@ -616,6 +786,50 @@ export const api = {
     import: (params: { device_id: string; product_id: string; register_ids: (string | number)[] }) =>
       runJob<RegmgrImportResult>('regmgr.import', params)
   },
+  devrw: {
+    /** 这一页的参数（关联到设备读写的）和它们的排列 */
+    list: (deviceId: string) => call<DevRwList>('devrw.list', { device_id: deviceId }),
+    /** 读这一页上的参数（names 给了只读那几条），地址挨着的并成一帧 */
+    read: (deviceId: string, names?: string[]) => call<DevRwReadResult>('devrw.read', { device_id: deviceId, names }),
+    /** 写一个参数：开关传 true / false（写 1 / 0），别的传写入框里的文字。写入不确认，结果直接返回 */
+    write: (deviceId: string, name: string, value: boolean | string) =>
+      call<WriteResult>('devrw.write', { device_id: deviceId, name, value }),
+    /** 记下这台设备上卡片的排列（拖完就存） */
+    layoutSave: async (deviceId: string, names: string[]) =>
+      (await call<{ layout: string[]; custom: boolean }>('devrw.layout_save', { device_id: deviceId, names })).layout,
+    /** 恢复默认排列（参数配置里的次序） */
+    layoutReset: async (deviceId: string) =>
+      (await call<{ layout: string[]; custom: boolean }>('devrw.layout_reset', { device_id: deviceId })).layout
+  },
+  devregs: {
+    /** 本机存过寄存器清单的型号（不联网） */
+    products: async () => (await call<{ products: DevRegsProduct[] }>('devregs.products')).products,
+    /** 某台设备的寄存器清单（本机存着的那份，不联网） */
+    load: (deviceId: string) => call<DevRegsView>('devregs.load', { device_id: deviceId }),
+    /** 按设备的型号重新取一遍寄存器清单、存到本机。要联网，后台放到工作线程里做（tag 是 devregs.refresh） */
+    refresh: (deviceId: string) => runJob<DevRegsView>('devregs.refresh', { device_id: deviceId }),
+    /** 读清单里的寄存器：ids 给了只读那几条（寄存器的 id），不给读全部。读全部要发不少帧，同上（tag 是 devregs.read） */
+    read: (deviceId: string, ids?: (string | number)[]) =>
+      runJob<DevRwReadResult>('devregs.read', { device_id: deviceId, ids }),
+    /** 写一条寄存器（value 是写入框里的文字）。写入不确认，结果直接返回 */
+    write: (deviceId: string, id: string | number, value: string) =>
+      call<WriteResult>('devregs.write', { device_id: deviceId, id, value })
+  },
+  regcats: {
+    /** 两级分类的树，每一项带着用它的寄存器有几条 */
+    list: async () => (await call<{ tree: RegCategory[] }>('regcats.list')).tree,
+    /** 新建一个一级分类（parentId 不给），或者某个一级分类下面的二级分类。名字空了、重了会抛错 */
+    create: (name: string, parentId?: string) =>
+      call<{ item: RegCategory; tree: RegCategory[] }>('regcats.create', { name, parent_id: parentId }),
+    rename: (id: string, name: string) => call<{ item: RegCategory; tree: RegCategory[] }>('regcats.rename', { id, name }),
+    /** 删一个分类：下面还有二级分类的、还有寄存器在用的会抛错 */
+    delete: (id: string) => call<{ removed: RegCategory; tree: RegCategory[] }>('regcats.delete', { id }),
+    /** 取寄存器管理系统那边的分类树，标出本机有没有。要联网，同上（tag 是 regcats.preview） */
+    preview: () => runJob<{ server: string; items: RegCategoryRemote[] }>('regcats.preview', undefined),
+    /** 把勾选的并进来（二级分类要连它的一级分类一起给）。本机同一个一级分类下已有同名的不重复建 */
+    import: (items: { cat1: string; cat2: string }[]) =>
+      call<{ added: number; tree: RegCategory[] }>('regcats.import', { items })
+  },
   poll: {
     /** 开始轮询（已经在轮询的话只换设备和间隔，下一轮生效）。串口没连上、没有采样参数时抛错 */
     start: (options: { device_id: string; interval_s: number }) => call<PollState>('poll.start', options),
@@ -629,14 +843,18 @@ export const api = {
     writeComm: (values: GwCommValues, deviceId?: string) =>
       call<GwCommResult | GwFailure>('gw.write_comm', { ...values, device_id: deviceId }),
     readDevice: (deviceId?: string) => call<GwDeviceResult | GwFailure>('gw.read_device', { device_id: deviceId }),
-    /** 分两步写入设备基本信息（表计 ID → 设备型号）。表计 ID 由后台按厂商代码、版本标签、版本号、序列号算出来 */
-    writeDevice: (values: GwDeviceValues, deviceId?: string) =>
-      call<GwDeviceResult | GwFailure>('gw.write_device', { ...values, device_id: deviceId }),
     readSensor: (deviceId?: string) => call<GwSensorStatus | GwFailure>('gw.read_sensor', { device_id: deviceId }),
     readRealtime: (deviceId?: string) => call<GwRealtime | GwFailure>('gw.read_realtime', { device_id: deviceId }),
     readThresholds: (deviceId?: string) => call<GwThresholds | GwFailure>('gw.read_thresholds', { device_id: deviceId }),
     /** 分四步写入阈值（报警节点 → 闭锁 1 → 闭锁 2 → 超压节点） */
     writeThresholds: (values: Omit<GwThresholds, 'ok' | 'log'>, deviceId?: string) =>
-      call<GwThresholds | GwFailure>('gw.write_thresholds', { values, device_id: deviceId })
+      call<GwThresholds | GwFailure>('gw.write_thresholds', { values, device_id: deviceId }),
+    /** 波特率下拉的全表：标准的四项 + 用户自己加的（2026-12-22 加的） */
+    baudOptions: async () => (await call<{ options: GwBaudOption[] }>('gw.baud_options')).options,
+    /** 加一项自定义的（编码 0～255、不能重复；波特率是正整数）。不能加会抛错 */
+    baudAdd: async (code: number, rate: number) =>
+      (await call<{ options: GwBaudOption[] }>('gw.baud_add', { code, rate })).options,
+    /** 删一项自己加的。有设备正在用这个代码的会抛错 */
+    baudRemove: async (code: number) => (await call<{ options: GwBaudOption[] }>('gw.baud_remove', { code })).options
   }
 }

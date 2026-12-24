@@ -1,3 +1,10 @@
+/** 参数的数据类型在界面上显示成什么：内部存的 float32 显示成 float（和旧的 PySide6 界面一样；2026-12-20 用户提的） */
+export function typeName(type: string | null | undefined): string {
+  if (type === 'float32') return 'float'
+  if (type === 'bytes') return '字节串'
+  return type ?? '—'
+}
+
 /** 字节数写成给人看的大小："320 B"、"1.5 KB"、"24.0 MB"、"150 MB" */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -19,4 +26,15 @@ export function formatUptime(ms: number): string {
   const rest = total % 86400
   const clock = `${pad(Math.floor(rest / 3600))}:${pad(Math.floor((rest % 3600) / 60))}:${pad(rest % 60)}`
   return total >= 86400 ? `${Math.floor(total / 86400)} 天 ${clock}` : clock
+}
+
+/**
+ * 一个读数写成给人看的文字：数值按小数位（后面跟单位，单位是 "-" 或空的不跟）；字节串这类本来就是文字的原样给；
+ * 没读到是 "--"；不是有限数的（"NaN" 这些后台写成的文字）照实显示（设备读写页、设备寄存器页用，2026-12-22）
+ */
+export function valueText(value: number | string | null | undefined, decimals: number, unit?: string | null): string {
+  if (value === null || value === undefined) return '--'
+  if (typeof value === 'string') return value
+  const shown = Number.isFinite(value) ? value.toFixed(decimals) : String(value)
+  return unit && unit !== '-' ? `${shown} ${unit}` : shown
 }

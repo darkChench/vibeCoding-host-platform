@@ -77,9 +77,9 @@
            "name": "分组/设备",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -95,7 +95,7 @@
            "layout": "horizontal",
            "name": "菜单项/设备总览",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -125,7 +125,7 @@
            "layout": "horizontal",
            "name": "菜单项/设备管理",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -177,7 +177,7 @@
            "layout": "horizontal",
            "name": "菜单项/串口连接",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -230,7 +230,7 @@
            "layout": "horizontal",
            "name": "菜单项/实时监控",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -280,9 +280,39 @@
           },
           {
            "layout": "horizontal",
+           "name": "菜单项/设备读写",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "15_设备读写",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/toggle",
+             "svg": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"6\"/><circle cx=\"16\" cy=\"12\" r=\"2\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "设备读写",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
            "name": "菜单项/状态策略",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -334,7 +364,7 @@
            "layout": "horizontal",
            "name": "菜单项/参数配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -364,7 +394,7 @@
            "layout": "horizontal",
            "name": "菜单项/国网配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -392,12 +422,72 @@
           },
           {
            "layout": "horizontal",
+           "name": "菜单项/设备寄存器",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "13_设备寄存器",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/cpu",
+             "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><path d=\"M15 2v2\"/><path d=\"M15 20v2\"/><path d=\"M2 15h2\"/><path d=\"M2 9h2\"/><path d=\"M20 15h2\"/><path d=\"M20 9h2\"/><path d=\"M9 2v2\"/><path d=\"M9 20v2\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "设备寄存器",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "菜单项/分类管理",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "14_分类管理",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/listTree",
+             "svg": "<path d=\"M21 12h-8\"/><path d=\"M21 6H8\"/><path d=\"M21 18h-8\"/><path d=\"M3 6v4c0 1.1.9 2 2 2h3\"/><path d=\"M3 10v6c0 1.1.9 2 2 2h3\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "分类管理",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
            "name": "分组/数据",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -413,7 +503,7 @@
            "layout": "horizontal",
            "name": "菜单项/报警记录",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -466,7 +556,7 @@
            "layout": "horizontal",
            "name": "菜单项/历史数据",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -496,7 +586,7 @@
            "layout": "horizontal",
            "name": "菜单项/系统设置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -527,9 +617,9 @@
            "name": "分组/AI",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -545,7 +635,7 @@
            "layout": "horizontal",
            "name": "菜单项/AI 助手",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -576,7 +666,7 @@
            "layout": "horizontal",
            "name": "菜单项/模型配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1364,9 +1454,9 @@
            "name": "分组/设备",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -1382,7 +1472,7 @@
            "layout": "horizontal",
            "name": "菜单项/设备总览",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1412,7 +1502,7 @@
            "layout": "horizontal",
            "name": "菜单项/设备管理",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1464,7 +1554,7 @@
            "layout": "horizontal",
            "name": "菜单项/串口连接",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1517,7 +1607,7 @@
            "layout": "horizontal",
            "name": "菜单项/实时监控",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1567,9 +1657,39 @@
           },
           {
            "layout": "horizontal",
+           "name": "菜单项/设备读写",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "15_设备读写",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/toggle",
+             "svg": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"6\"/><circle cx=\"16\" cy=\"12\" r=\"2\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "设备读写",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
            "name": "菜单项/状态策略",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1621,7 +1741,7 @@
            "layout": "horizontal",
            "name": "菜单项/参数配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1651,7 +1771,7 @@
            "layout": "horizontal",
            "name": "菜单项/国网配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1679,12 +1799,72 @@
           },
           {
            "layout": "horizontal",
+           "name": "菜单项/设备寄存器",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "13_设备寄存器",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/cpu",
+             "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\"/><path d=\"M15 2v2\"/><path d=\"M15 20v2\"/><path d=\"M2 15h2\"/><path d=\"M2 9h2\"/><path d=\"M20 15h2\"/><path d=\"M20 9h2\"/><path d=\"M9 2v2\"/><path d=\"M9 20v2\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "设备寄存器",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
+           "name": "菜单项/分类管理",
+           "w": "fill",
+           "h": 34,
+           "padding": [
+            0,
+            12
+           ],
+           "gap": 12,
+           "crossAlign": "center",
+           "fill": null,
+           "radius": "radius/sm",
+           "onClick": "14_分类管理",
+           "children": [
+            {
+             "type": "icon",
+             "name": "图标/listTree",
+             "svg": "<path d=\"M21 12h-8\"/><path d=\"M21 6H8\"/><path d=\"M21 18h-8\"/><path d=\"M3 6v4c0 1.1.9 2 2 2h3\"/><path d=\"M3 10v6c0 1.1.9 2 2 2h3\"/>",
+             "size": 20,
+             "color": "color/text/secondary"
+            },
+            {
+             "type": "text",
+             "text": "分类管理",
+             "style": "body",
+             "color": "color/text/secondary"
+            }
+           ]
+          },
+          {
+           "layout": "horizontal",
            "name": "分组/数据",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -1700,7 +1880,7 @@
            "layout": "horizontal",
            "name": "菜单项/报警记录",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1753,7 +1933,7 @@
            "layout": "horizontal",
            "name": "菜单项/历史数据",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1783,7 +1963,7 @@
            "layout": "horizontal",
            "name": "菜单项/系统设置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1814,9 +1994,9 @@
            "name": "分组/AI",
            "w": "fill",
            "padding": [
+            6,
             12,
-            12,
-            4,
+            0,
             12
            ],
            "children": [
@@ -1832,7 +2012,7 @@
            "layout": "horizontal",
            "name": "菜单项/AI 助手",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12
@@ -1863,7 +2043,7 @@
            "layout": "horizontal",
            "name": "菜单项/模型配置",
            "w": "fill",
-           "h": 40,
+           "h": 34,
            "padding": [
             0,
             12

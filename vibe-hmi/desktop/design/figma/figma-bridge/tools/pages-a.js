@@ -25,12 +25,16 @@ function overview() {
     Kpi({ label: '离线阈值', value: '10', unit: '秒', sub: '作用范围：全部设备' }),
   ], { name: '指标行', w: 'fill', gap: 16 });
   // 空态的卡片撑满整页(空态提示居中),有列表时列表撑满、表单贴在页面底部
-  const listCard = (connected, empty) => Card({
-    title: '设备列表', tag: empty ? null : Tag('3 台'), h: 'fill',
+  // o.rows / o.total:设备多了一页放不下("分页"那一帧,2026-12-20 用户提的:每页 10 条,分页条同参数配置,一共 10 条以内不画)
+  const listCard = (connected, empty, o = {}) => Card({
+    title: '设备列表', tag: empty ? null : Tag((o.total || DEVICES.length) + ' 台'), h: 'fill',
     extra: [Button('刷新', { kind: 'secondary', size: 'sm', icon: 'refresh' })],
     children: empty
       ? L.Empty('还没有设备：先添加一台设备，才能配置参数和采集数据', { h: 'fill', button: Button('去添加设备', { kind: 'primary', icon: 'plus', onClick: '02_设备管理' }) })
-      : Table({ columns: DEVICE_COLUMNS, rowH: 36, h: 'fill', rows: deviceRows(connected) }),
+      : [
+        Table({ columns: DEVICE_COLUMNS, rowH: 36, h: 'fill', rows: o.rows || deviceRows(connected) }),
+        o.total ? Pagination({ total: o.total, page: 1, pages: [1, 2] }) : null,
+      ],
   });
   const bottom = Row([
     Card({
@@ -51,6 +55,11 @@ function overview() {
   const normal = { active: 'overview', title: '设备总览', subtitle: '3 台设备 · 2 条报警未确认' };
   return spec('P01_overview', '01 设备总览', [
     Page(Object.assign({}, normal, { name: '01_设备总览', note: '默认打开的一页：只看不用改。四个运行数字、设备列表、最近报警和四个常用入口。', connected: true, tags: L.TAGS, body: [kpis(true, 3, 2), listCard(true), bottom] })),
+    Page(Object.assign({}, normal, {
+      name: '01_设备总览.分页', subtitle: '13 台设备 · 2 条报警未确认', tags: Object.assign({}, L.TAGS, { deviceManage: { text: '13 台' } }),
+      note: '设备多了(2026-12-20 用户提的,做法同参数配置):设备列表每页 10 条,表格下面一条分页条——左边"共 N 条",右边上一页、页码、下一页和"每页几条"(10 / 20 / 30 / 100,默认 10,记在本机)。一共 10 条以内不画,和分页之前一样。卡里放当前这一页的行,高度不够时表在卡里滚动、分页条一直在卡的下边。',
+      body: [kpis(true, 13, 2), listCard(true, false, { rows: MANY_OVERVIEW.slice(0, 10), total: 13 }), bottom],
+    })),
     Page(Object.assign({}, normal, { name: '01_设备总览.未连接', note: '串口没连：串口一栏是 —，设备都算离线，侧栏的串口标签变成"未连接"。', connected: false, tags: Object.assign({}, L.TAGS, { serial: OFFLINE }), body: [kpis(false, 0, 2), listCard(false), bottom] })),
     Page(Object.assign({}, normal, { name: '01_设备总览.空态', note: '一台设备都没有：列表换成空态，唯一的操作是"去添加设备"。', connected: false, subtitle: '还没有设备', tags: Object.assign({}, L.TAGS, { serial: OFFLINE, deviceManage: null, monitor: null }), body: [kpis(false, 0, 0), listCard(false, true)] })),
   ]);
@@ -62,12 +71,17 @@ function deviceField(label, value, placeholder) {
   return Field(label, Input(value || placeholder, { w: 'fill', placeholder: !value }), { labelW: 88 });
 }
 const twoColumns = (a, b) => Row([Col([a], { w: 'fill' }), Col([b], { w: 'fill' })], { name: '一行字段', w: 'fill', gap: 24 });
+// 2026-12-21 傍晚用户定的(「设备寄存器」提案):设备多一个"型号"——寄存器管理系统里的产品,选了它那一页自动带出这个型号的寄存器。
+// 表单第一行三个字段(设备名称、从站地址、型号),第二行设备位置占一格、描述占两格,表单不变高;型号可以不选(那一页会让补选)
+const threeColumns = (a, b, c) => Row([Col([a], { w: 'fill' }), Col([b], { w: 'fill' }), Col([c], { w: 'fill' })], { name: '一行字段', w: 'fill', gap: 24 });
+const oneAndTwo = (a, b) => Row([Col([a], { w: 'fill' }), Col([b], { w: 'fill', grow: 2 })], { name: '一行字段', w: 'fill', gap: 24 });
+const deviceModel = (value) => Field('型号', Select(value || '从寄存器管理系统选', { w: 'fill', placeholder: !value, name: '型号' }), { labelW: 88 });
 function deviceForm(title, values, editing) {
   return Card({
     title, tag: Tag('表单'), name: '卡片/' + title,
     children: [
-      twoColumns(deviceField('设备名称', values[0], '如：1 号主变'), deviceField('从站地址', values[1], '1-247')),
-      twoColumns(deviceField('设备位置', values[2], '如：1 号车间'), deviceField('描述', values[3], '可选')),
+      threeColumns(deviceField('设备名称', values[0], '如：1 号主变'), deviceField('从站地址', values[1], '1-247'), deviceModel(values[4])),
+      oneAndTwo(deviceField('设备位置', values[2], '如：1 号车间'), deviceField('描述', values[3], '可选')),
       Row([Button('保存设备', { kind: 'primary', icon: 'save' }), editing ? Button('取消修改', { kind: 'ghost' }) : null], { name: '按钮', gap: 8 }),
     ],
   });
@@ -84,6 +98,8 @@ const MORE_DEVICES = [
   ['站用变', '11', '12', '站用房', ''],
 ];
 const MANY_DEVICES = DEVICE_ROWS.concat(MORE_DEVICES);
+// 设备总览的"分页"那一帧用:每行后面多一个在线 / 离线的标签(那一页的表有"状态"一列)
+const MANY_OVERVIEW = MANY_DEVICES.map((d) => d.concat([statusTag(true)]));
 // 拖过列宽之后的宽度:照界面自己的 fitColumnWidths 算的(表格 952 宽、勾选列 44;"设备名称"拖到 330,没拖过的不用让,"描述"占剩下的)
 const DEVICE_COLUMNS_DRAG = [{ title: '设备名称', w: 330 }, { title: '从站地址', w: 110, align: 'right' }, { title: '参数数量', w: 110, align: 'right' }, { title: '设备位置', w: 150 }, { title: '描述' }];
 // 拖列宽时两道线的坐标(帧的 overlay 用绝对坐标;2026-12-16 晚上推上去之后在 Figma 里量的,和预演差 1 ～ 4):表格左缘 285、勾选列 44、
@@ -101,10 +117,10 @@ const deviceListCard = (checked, o = {}) => Card({
 
 function deviceManage() {
   const base = { active: 'deviceManage', connected: true, tags: L.TAGS, title: '设备管理', subtitle: '3 台设备 · 参数在「参数配置」里定义' };
-  const normal = Page(Object.assign({}, base, { name: '02_设备管理', note: '上面是列表(勾一行点"编辑勾选"，勾几行点"删除勾选"；勾一行点"上移""下移"调顺序，到头了点只提示不动)，下面是新增表单。"保存设备"是这一页唯一的主操作。', body: [deviceListCard(), deviceForm('新增设备', ['', '1', '', ''], false)] }));
+  const normal = Page(Object.assign({}, base, { name: '02_设备管理', note: '上面是列表(勾一行点"编辑勾选"，勾几行点"删除勾选"；勾一行点"上移""下移"调顺序，到头了点只提示不动)，下面是新增表单。"保存设备"是这一页唯一的主操作。2026-12-21 傍晚起表单第一行多了"型号"(下拉里是寄存器管理系统的产品;选了它「设备寄存器」页自动带出这个型号的寄存器;可以不选,那一页会让补选——「设备寄存器」是提案,界面还没做)。列表里暂时没加"型号"一列,做界面时再定。', body: [deviceListCard(), deviceForm('新增设备', ['', '1', '', ''], false)] }));
   return spec('P02_device', '02 设备管理', [
     normal,
-    Page(Object.assign({}, base, { name: '02_设备管理.编辑', note: '勾一行点"编辑勾选"：表单变成编辑态，多一个"取消修改"。', body: [deviceListCard([0]), deviceForm('编辑设备：变送器1', ['变送器1', '1', '桌上', '主变送器'], true)] })),
+    Page(Object.assign({}, base, { name: '02_设备管理.编辑', note: '勾一行点"编辑勾选"：表单变成编辑态，多一个"取消修改"。', body: [deviceListCard([0]), deviceForm('编辑设备：变送器1', ['变送器1', '1', '桌上', '主变送器', '有线表计（RDM-100）'], true)] })),
     Page(Object.assign({}, base, {
       name: '02_设备管理.分页', subtitle: '13 台设备 · 参数在「参数配置」里定义', tags: Object.assign({}, L.TAGS, { deviceManage: { text: '13 台' } }),
       note: '设备多了(2026-12-16 用户提的,做法照寄存器管理系统):表格下面一条分页条——左边"共 N 条",右边上一页、页码、下一页和"每页几条"(10 / 20 / 30 / 100,默认 10,记在本机)。一共 10 条以内不画,和分页之前一样。卡里放当前这一页的行,一页放不下时还在卡里滚动。表头每一列的文字右边有一条 9 宽的把手,平时看不见,鼠标停上去或拖动时是一道主色的竖线(见下一帧)。格子里的文字不折行、超出截断;双击任何一格复制全文。',
@@ -178,10 +194,28 @@ const isTextFrame = (text) => /^20\d\d-/.test(text);
 const SAVED_LINE = ['14:32:05.402', 'INFO', '已自动保存：serial_log_2026-12-02_143205.txt（10.0 MB）'];
 const SAVED_LINES = RAW_LINES.slice(0, 15).concat([SAVED_LINE], RAW_LINES.slice(15));
 const terminal = (lines) => Col((lines || RAW_LINES).flatMap((l) => [termLine(l[0], l[1], l[2])].concat(isTextFrame(l[2]) ? [Row([], { name: '空行', h: 18 })] : [])), { name: '终端', w: 'fill', h: 'fill', padding: 16, gap: 2, fill: C.alt, radius: 'radius/sm', scroll: true });
-const sendBar = (enabled) => Row([
-  Input('输入发送内容，如 01 03 00 00 00 01（回车发送）', { grow: 1, mono: true, placeholder: true, name: '发送内容' }),
-  Select('HEX', { w: 96, name: '发送格式' }),
-  Select('无', { w: 96, name: '行结束符' }),
+// 自动发送(2026-12-18 用户提的,旧界面有、迁到新界面时漏了;他在选择题里定的:开关放发送栏,定时放在后台——切到别的页面照发,
+// 断开连接才停)。打开开关后台立刻发一次发送栏里的内容,之后每隔间隔再发一次;间隔填毫秒数,默认 1000、最小 100(同旧界面)。
+// 下面是开着时终端里的行:先有一行提示,之后每一轮一行 TX 和它的回包
+const AUTO_CMD = '01 03 03 E8 00 02 44 7B';
+const AUTO_REPLY = '01 83 02 C0 F1';
+const autoRound = (s) => [['14:32:' + s + '.002', 'TX', AUTO_CMD], ['14:32:' + s + '.034', 'RX', AUTO_REPLY]];
+const AUTO_LINES = [['14:32:10.001', 'INFO', '自动发送已启动，间隔 1000 ms']]
+  .concat(autoRound('10'), autoRound('11'), autoRound('12'), autoRound('13'), autoRound('14'),
+    autoRound('15'), autoRound('16'), autoRound('17'), autoRound('18'), autoRound('19'));
+// 发送栏(2026-12-18 起从左到右):"历史"(点开是面板 historyPanel,从按钮往上弹)、发送内容、发送格式、行结束符、
+// "自动发送"(开关 + 间隔)、"发送"。o.auto 是自动发送开着:发送内容、格式、行结束符变淡、不能改(想换内容先关掉自动发送——
+// 敲到一半的指令不会被发出去;审查时请他看);间隔照常能改。没连上时"发送"和自动发送是灰的,"历史"照常能点
+const sendBar = (enabled, o = {}) => Row([
+  Button('历史', { kind: 'secondary', icon: 'history' }),
+  Input(o.text || '如 01 03 00 00 00 01，回车发送', Object.assign(
+    { grow: 1, mono: true, name: '发送内容' }, o.text ? {} : { placeholder: true }, o.auto ? { readonly: true, opacity: 0.7 } : {})),
+  Select(o.format || 'HEX', Object.assign({ w: 96, name: '发送格式' }, o.auto ? { opacity: 0.7 } : {})),
+  Select(o.ending || '无', Object.assign({ w: 96, name: '行结束符' }, o.auto ? { opacity: 0.7 } : {})),
+  Row([
+    L.Switch(!!o.auto), T('自动发送', { name: '标签/自动发送' }),
+    Input('1000', { w: 88, mono: true, name: '间隔', suffix: T('ms', { style: 'caption', color: C.sub }) }),
+  ], { name: '自动发送', gap: 6, crossAlign: 'center', opacity: enabled ? undefined : 0.45 }),
   Button('发送', { kind: 'primary', icon: 'arrowUp', disabled: !enabled }),
 ], { name: '发送栏', w: 'fill', gap: 8, crossAlign: 'center' });
 const serialToolbar = (tab, extOpen, saveOpen) => Row([
@@ -191,34 +225,71 @@ const serialToolbar = (tab, extOpen, saveOpen) => Row([
     Button('日志保存', { kind: 'secondary', size: 'sm', icon: 'save', active: saveOpen }), Button('清空', { kind: 'ghost', size: 'sm', icon: 'eraser' })], { name: '右侧', gap: 12, crossAlign: 'center' }),
 ], { name: '工具行', w: 'fill', align: 'spaceBetween', crossAlign: 'center' });
 
-// 扩展指令:存常用指令的面板。每行前面的复选框决定这一条按 HEX 还是 ASCII 发;最多 100 条,多了滚动。
-// [指令, 是否按 HEX 发]
+// 扩展指令:存常用指令的面板。每行最左边是拖动把手(按住上下拖调整顺序),复选框决定这一条按 HEX 还是 ASCII 发,
+// 备注用小字排在指令的右边;双击一行可以修改(2026-12-18 用户提的:加错了要能改、要能排序、要能加备注——之前只能加和删)。
+// 最多 100 条,多了滚动。[指令, 是否按 HEX 发, 备注(没有就留空)]
 const EXT_COMMANDS = [
-  ['01 03 00 00 00 08 44 0C', true],
-  ['01 03 00 00 00 01 84 0A', true],
-  ['01 03 03 E8 00 02 44 7B', true],
-  ['AT+VER?', false],
-  ['01 06 00 64 00 64 C9 FE', true],
-  ['AT+BAUD=9600', false],
-  ['68 01 01 00 00 00 00 01 68 1E 5B 16', true],
-  ['68 01 01 00 00 00 00 02 68 1E 5C 16', true],
+  ['01 03 00 00 00 08 44 0C', true, ''],
+  ['01 03 00 00 00 01 84 0A', true, ''],
+  ['01 03 03 E8 00 02 44 7B', true, '读设备地址'],
+  ['AT+VER?', false, '查固件版本'],
+  ['01 06 00 64 00 64 C9 FE', true, ''],
+  ['AT+BAUD=9600', false, '波特率改成 9600'],
+  ['68 01 01 00 00 00 00 01 68 1E 5B 16', true, ''],
+  ['68 01 01 00 00 00 00 02 68 1E 5C 16', true, ''],
 ];
-const extRow = (cmd, hex, hovered) => Row([
+// 把手:24 见方、14 号的次要色图标,常驻(他在选择题里选的"行首常驻一个把手":一眼看得出能拖)
+const extGrip = (o = {}) => Row([Icon('grip', 14, o.color || C.sub)], {
+  name: o.name || '把手', w: 24, h: 24, align: 'center', crossAlign: 'center', ...(o.dim ? { opacity: 0.45 } : {}) });
+// state:'rest' 平时 | 'hover' 鼠标停在这一行(浅灰底、出现删除) | 'drag' 正被拖着(白底、主色边框,浮在别的行上面)
+const extRow = (cmd, hex, note, state = 'rest') => Row([
+  extGrip(state === 'drag' ? { color: C.primary, name: '把手(拖动中)' } : {}),
   Checkbox(hex),
+  // 指令占剩下的宽度,长了截断;备注按自己的宽度紧跟在右边(界面上最多 110 宽),长了也截断
   T(cmd, { style: 'body', mono: true, grow: 1, name: '指令' }),
+  note ? T(note, { style: 'caption', color: C.sub, name: '备注' }) : null,
   Button('发送', { kind: 'ghost', size: 'sm', icon: 'arrowUp' }),
   // 删除只在鼠标停在这一行时出现
-  hovered ? IconButton('trash', { size: 14, w: 28, h: 28, fill: null, stroke: null, name: '删除' }) : null,
-], { name: '指令/' + cmd, w: 'fill', h: 40, padding: [0, 8], gap: 10, crossAlign: 'center', radius: 'radius/sm', fill: hovered ? C.alt : null });
-// 挂在"扩展指令"按钮下面,右缘和卡片内容区对齐
-const extPanel = () => Col([
+  state === 'hover' ? IconButton('trash', { size: 14, w: 28, h: 28, fill: null, stroke: null, name: '删除' }) : null,
+], {
+  name: '指令/' + cmd, w: 'fill', h: 40, padding: [0, 8], gap: 10, crossAlign: 'center', radius: 'radius/sm',
+  fill: state === 'drag' ? C.surface : state === 'hover' ? C.alt : null,
+  ...(state === 'drag' ? { stroke: C.primary } : {}),
+});
+// 双击一行之后:这一行变成浅蓝底,指令、备注各一个输入框(光标在指令里),右边换成"保存""取消"。
+// 回车保存、Esc 取消、点面板别处也算保存;指令清空了不算保存。把手变淡、不能拖;复选框照常能点
+const extRowEdit = (cmd, hex, note) => Row([
+  extGrip({ dim: true, name: '把手(编辑中)' }),
+  Checkbox(hex),
+  Input(cmd, { style: 'caption', mono: true, focus: true, w: 154, h: 28, name: '指令输入框' }),
+  Input(note || '备注，可不填', { style: 'caption', placeholder: !note, w: 100, h: 28, name: '备注输入框' }),
+  Button('保存', { size: 'sm' }),
+  Button('取消', { kind: 'ghost', size: 'sm' }),
+], { name: '编辑/' + cmd, w: 'fill', h: 40, padding: [0, 8], gap: 8, crossAlign: 'center', radius: 'radius/sm', fill: C.soft });
+// o.edit:第几条正在编辑;o.drag = { from, to }:第 from 条被拖着、现在拖到了第 to 条的位置(其余的行已经让开了)。
+// 平时第 2 条画成鼠标停在上面的样子
+const extList = (o = {}) => {
+  const items = EXT_COMMANDS.map(([cmd, hex, note], at) => ({ cmd, hex, note, at }));
+  if (o.drag) {
+    const [moved] = items.splice(o.drag.from, 1);
+    items.splice(o.drag.to, 0, moved);
+  }
+  return items.map((it) => {
+    if (o.drag && it.at === o.drag.from) return extRow(it.cmd, it.hex, it.note, 'drag');
+    if (o.edit === it.at) return extRowEdit(it.cmd, it.hex, it.note);
+    return extRow(it.cmd, it.hex, it.note, o.edit === undefined && !o.drag && it.at === 1 ? 'hover' : 'rest');
+  });
+};
+// 挂在"扩展指令"按钮下面,右缘和卡片内容区对齐。宽 600(2026-12-18 傍晚从 480 加宽,他选的:行里把手、复选框、"发送"和删除的位置常占着,
+// 480 的时候带备注的行里指令只分到 178 像素,8 个字节的帧放不下;600 带着备注也放得下)
+const extPanel = (o = {}) => Col([
   Row([T('扩展指令', { bold: true, name: '标题', grow: 1 }), T(EXT_COMMANDS.length + ' / 100', { style: 'caption', color: C.sub }), IconButton('x', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: '关闭' })], { name: '头', w: 'fill', gap: 8, crossAlign: 'center' }),
   T('勾选 = 按 HEX 发送；不勾 = 按 ASCII 发送', { style: 'caption', color: C.sub }),
-  Row([Input('输入指令，回车添加', { grow: 1, mono: true, placeholder: true, name: '新指令' }), Button('添加', { size: 'sm', icon: 'plus' })], { name: '添加', w: 'fill', gap: 8 }),
-  Col(EXT_COMMANDS.map((c, i) => extRow(c[0], c[1], i === 1)), { name: '列表', w: 'fill', h: 250, gap: 2, scroll: true }),
-  T('最多 100 条，保存在本机，下次打开还在', { style: 'caption', color: C.sub }),
-], { name: '扩展指令面板', x: 756, y: 188, w: 480, h: 'hug', padding: 16, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
-
+  Row([Input('输入指令，回车添加；要备注就写成 指令 // 备注', { grow: 1, mono: true, placeholder: true, name: '新指令' }), Button('添加', { size: 'sm', icon: 'plus' })], { name: '添加', w: 'fill', gap: 8 }),
+  Col(extList(o), { name: '列表', w: 'fill', h: 250, gap: 2, scroll: true }),
+  T('双击一条可以修改；按住左边的把手拖动排序', { style: 'caption', color: C.sub }),
+  T('最多 100 条，存在数据目录里，下次打开还在', { style: 'caption', color: C.sub }),
+], { name: '扩展指令面板', x: 636, y: 188, w: 600, h: 'hug', padding: 16, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
 // 日志保存(2026-12-17 用户提的:像旧界面那样自动把串口原始数据存到本地,能设要不要自动存、多少存一次)。
 // 开关、档位、两个按钮全摆在页签那一行放不下(1280 宽下只剩 324 像素,全摆出来要 430 左右),他在选择题里选了收进这一个弹层。
 // on 是"自动保存"开着;关着时档位那一行变淡、下面多一句说明(他定的:关着时后台照样记着、最多留一档,"立即保存"能存下来)。
@@ -246,6 +317,46 @@ const mbDrop = (x, y, value) => Col(MB_OPTIONS.map((label) => Row([T(label, { gr
   name: '项/' + label, w: 'fill', h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: label === value ? C.soft : null,
 })), { name: '档位下拉', x, y, w: 104, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
 
+// 发送历史(2026-12-18 用户提的,旧界面有、迁到新界面时漏了):发送栏里发出去的每一条都记下来——去重置顶、最多 20 条,
+// 存在数据目录的 config/send_history.json(和旧界面一个文件,两边的命令互相认得)。发送栏里手动的、自动发送的那一条、
+// 还有"扩展指令"面板里发出去的都记(2026-12-18 他在选择题里定的;我原先推荐的是扩展指令的不记)。
+// 点一条 = 填回发送栏(内容、格式、行结束符),不直接发(同旧界面),面板关上;鼠标停在一行上才出现删除;最下面"清空"。
+// 面板从"历史"按钮往上弹(发送栏在卡片最下面,下面没地方),左缘和按钮对齐。坐标是预演量的(.debug/figma/measure-serial-1218.js)、
+// 推上去之后在 Figma 里核对过(out/check-serial-1218.js)
+// [内容, 格式, 行结束符]
+const SEND_HISTORY = [
+  ['01 03 03 E8 00 02 44 7B', 'HEX', '无'],
+  ['AT+VER?', 'ASCII', '无'],
+  ['01 06 00 64 00 64 C9 FE', 'HEX', '无'],
+  ['01 03 00 00 00 08 44 0C', 'HEX', '无'],
+  ['AT+BAUD=9600', 'ASCII', '\\r\\n'],
+];
+const historyRow = (item, hovered) => Row([
+  T(item[0], { style: 'body', mono: true, grow: 1, name: '内容' }),
+  T(item[1] + ' / ' + item[2], { style: 'caption', mono: true, color: C.sub, name: '格式/行结束符' }),
+  // 删除只在鼠标停在这一行时出现
+  hovered ? IconButton('trash', { size: 14, w: 28, h: 28, fill: null, stroke: null, name: '删除' }) : null,
+], { name: '历史/' + item[0], w: 'fill', h: 36, padding: [0, 8], gap: 10, crossAlign: 'center', radius: 'radius/sm', fill: hovered ? C.alt : null });
+// 示例数据正好 5 条、列表区 5 行高(一行 36、间隔 2),第 2 行画成鼠标停在上面的样子(有删除)。空态也占同样高,面板的高不随有没有历史变(底边才对得齐)
+const HISTORY_LIST_H = 5 * 36 + 4 * 2;
+const HISTORY_PANEL_X = 284;
+const HISTORY_PANEL_Y = 719 - 313; // 面板的底边离发送栏的上缘 8
+const historyPanel = (o = {}) => Col([
+  Row([T('发送历史', { bold: true, name: '标题', grow: 1 }),
+    o.empty ? null : T(SEND_HISTORY.length + ' / 20', { style: 'caption', color: C.sub, name: '条数' }),
+    IconButton('x', { size: 16, w: 28, h: 28, fill: null, stroke: null, name: '关闭' })], { name: '头', w: 'fill', gap: 8, crossAlign: 'center' }),
+  o.empty
+    ? Col([
+      T('还没有发送过指令', { style: 'body', color: C.sub, name: '空态/标题' }),
+      T('发送栏里发出去的指令都会记在这里', { style: 'caption', color: C.sub, name: '空态/说明' }),
+    ], { name: '空态', w: 'fill', h: HISTORY_LIST_H, gap: 6, align: 'center', crossAlign: 'center' })
+    : Col(SEND_HISTORY.slice(0, 5).map((item, i) => historyRow(item, i === 1)), { name: '列表', w: 'fill', h: HISTORY_LIST_H, gap: 2, scroll: true }),
+  { type: 'rect', name: '分隔线', w: 'fill', h: 1, fill: C.border },
+  // 清空不先确认:都是发过的命令,再发一遍就回来了(同旧界面)
+  Row([T('点一条填回发送栏，不直接发送', { style: 'caption', color: C.sub, grow: 1, name: '说明' }),
+    Button('清空', { kind: 'ghost', size: 'sm', icon: 'eraser' })], { name: '底部', w: 'fill', gap: 8, crossAlign: 'center', opacity: o.empty ? 0.45 : undefined }),
+], { name: '发送历史面板', x: HISTORY_PANEL_X, y: HISTORY_PANEL_Y, w: 560, h: 'hug', padding: 16, gap: 10, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+
 function serial() {
   const frame = (name, connected, note, body, overlay) => Page({
     name, note, active: 'serial', connected, tags: Object.assign({}, L.TAGS, { serial: connected ? L.TAGS.serial : OFFLINE }),
@@ -261,10 +372,20 @@ function serial() {
   // 档位下拉列表的位置:面板里档位下拉框(875, 279, 36 高)的下面 4——2026-12-17 推上去之后在 Figma 里量的(out/check-save.js)
   const MB = { x: 875, y: 319 };
   return spec('P03_serial', '03 串口连接', [
-    frame('03_串口连接', true, '一整块日志区(浅灰底深色字):页签、时间戳/ASCII-HEX/扩展指令/日志保存/清空在上面一行，发送栏固定在下面。日志区占满剩下的高度。"发送"只在连上以后才是主操作。',
+    frame('03_串口连接', true, '一整块日志区(浅灰底深色字):页签、时间戳/ASCII-HEX/扩展指令/日志保存/清空在上面一行，发送栏固定在下面。日志区占满剩下的高度。"发送"只在连上以后才是主操作。发送栏(2026-12-18)从左到右："历史"、发送内容、发送格式、行结束符、"自动发送"(开关 + 间隔，默认 1000 ms、最小 100，同旧界面)、"发送"。',
       [serialToolbar('串口原始日志'), terminal(), sendBar(true)]),
-    frame('03_串口连接.扩展指令', true, '点工具行的"扩展指令"弹出面板(在按钮下面、右缘对齐卡片)：存常用指令。每行前面的复选框决定这一条按 HEX 还是 ASCII 发；点"发送"发出去、日志里多一条 TX；鼠标停在一行上才出现删除；最多 100 条，多了滚动；存在本机。',
+    frame('03_串口连接.自动发送', true, '打开"自动发送"(2026-12-18 用户提的，旧界面有、迁到新界面时漏了)：后台立刻发一次发送栏里的内容，之后每隔间隔再发一次，终端里先有一行"自动发送已启动，间隔 N ms"。定时在后台：切到别的页面照发，断开连接时自动停(他在选择题里定的)。开着的时候发送内容、格式、行结束符变淡不能改——想换内容先关掉自动发送；间隔可以随时改，下一轮就按新的算。',
+      [serialToolbar('串口原始日志'), terminal(AUTO_LINES), sendBar(true, { auto: true, text: AUTO_CMD })]),
+    frame('03_串口连接.发送历史', true, '点发送栏的"历史"(2026-12-18 用户提的，旧界面有、迁到新界面时漏了)：面板从按钮往上弹。发送栏里发出去的每一条都记在这里，最近的在最上、去重、最多 20 条，关掉程序还在。每行是内容 + 发送格式 / 行结束符；点一条 = 填回发送栏(内容、格式、行结束符都跟着变)，不直接发，面板关上；鼠标停在一行上才出现删除；最下面"清空"(不先确认)。发送栏里手动的、自动发送的那一条、还有"扩展指令"面板里发出去的都记(他在选择题里定的)。',
+      [serialToolbar('串口原始日志'), terminal(), sendBar(true)], [historyPanel({})]),
+    frame('03_串口连接.发送历史.空', true, '还没发送过：列表区一句说明，"清空"变灰。面板的高不变。',
+      [serialToolbar('串口原始日志'), terminal(), sendBar(true)], [historyPanel({ empty: true })]),
+    frame('03_串口连接.扩展指令', true, '点工具行的"扩展指令"弹出面板(在按钮下面、右缘对齐卡片)：存常用指令。每行最左边是拖动把手，按住上下拖调整顺序；复选框决定这一条按 HEX 还是 ASCII 发；备注用小字排在指令的右边；双击一行可以修改指令和备注；点"发送"发出去、日志里多一条 TX；鼠标停在一行上才出现删除；最多 100 条，多了滚动。输入框里写成"指令 // 备注"回车，备注就一起存下。存在数据目录的 config/ext_commands.json 里，"更改数据目录"时跟着走。(2026-12-18 用户提的：加错了要能改、要能排序、要能加备注；之前只能加和删、存在界面的本机存储里。)',
       [serialToolbar('串口原始日志', true), terminal(), sendBar(true)], [extPanel()]),
+    frame('03_串口连接.扩展指令.编辑', true, '双击一行之后(这里双击的是"AT+VER?")：这一行变成浅蓝底，指令、备注各一个输入框(光标在指令里)，右边换成"保存""取消"。回车保存、Esc 取消、点面板别处也算保存；指令清空了不算保存。编辑的时候把手变淡、不能拖；复选框照常能点。',
+      [serialToolbar('串口原始日志', true), terminal(), sendBar(true)], [extPanel({ edit: 3 })]),
+    frame('03_串口连接.扩展指令.拖动中', true, '按住一行左边的把手上下拖(这里拖着第 4 条"AT+VER?"，往上拖到了第 1 条的位置)：被拖的一行浮在上面——白底、主色边框、跟着鼠标走；其余的行实时让开位置，松手就落在那里并保存(位置没变就不写文件)。拖到列表的顶上或底下时列表自己滚动。',
+      [serialToolbar('串口原始日志', true), terminal(), sendBar(true)], [extPanel({ drag: { from: 3, to: 0 } })]),
     frame('03_串口连接.日志保存', true, '点工具行的"日志保存"弹出面板(在按钮下面、右缘对齐卡片,和扩展指令一样)：自动保存的开关、每多少 MB 保存一次、目录里已有几个日志文件、最近一个文件的名字，最下面是"打开本地保存"和"立即保存"。"立即保存"不做主色(这一页的主操作是"发送")。自动保存默认开着、10 MB 一档(同旧界面)。终端里刚写完一个文件时不清空，只多一行"已自动保存：文件名（大小）"(用户定的;旧界面是清空终端)。',
       [serialToolbar('串口原始日志', false, true), terminal(SAVED_LINES), sendBar(true)], [savePanel({})]),
     frame('03_串口连接.日志保存.自动保存关', true, '"自动保存"关着：档位那一行变淡，下面多一句说明。关着只是不自动写文件——后台照样记着、最多留最近的一档，点"立即保存"能存下来(用户定的)。',
@@ -274,7 +395,7 @@ function serial() {
     frame('03_串口连接.通信统计', true, '第三个页签：本次连接的收发统计。发送栏和别的页签一样固定在下面(切到这个页签也能发指令；2026-12-03 对照界面时补上)。',
       [serialToolbar('通信统计'), stats, Col([InfoRow('丢包率', '本次连接里失败的请求 / 总请求，新建连接时清零')], { name: '说明', w: 'fill', padding: 12, fill: C.alt, radius: 'radius/sm' }),
        Col([], { name: '留白', w: 'fill', h: 'fill' }), sendBar(true)]),
-    frame('03_串口连接.未连接', false, '没连上：日志区提示先连接，发送是灰的；顶栏的连接状态是灰色圆点的「未连接」，按钮变成蓝色的"连接"。',
+    frame('03_串口连接.未连接', false, '没连上：日志区提示先连接，发送和自动发送是灰的("历史"照常能点)；顶栏的连接状态是灰色圆点的「未连接」，按钮变成蓝色的"连接"。',
       [serialToolbar('串口原始日志'), L.Empty('串口未连接：在右上角连接串口后就能收发', { h: 'fill', icon: 'plug' }), sendBar(false)]),
   ]);
 }

@@ -8,11 +8,13 @@
     cd vibe-hmi
     .venv/Scripts/python.exe -m pytest tests/test_service_gw.py -v
 """
+import json
 import struct
 from types import SimpleNamespace
 
 import pytest
 
+from src import paths
 from src.protocol import modbus_protocol as mp
 from src.serial import serial_manager as sm_module
 from src.service import api, gw, rpc
@@ -218,13 +220,30 @@ class TestDevice:
         assert gw.encode_meter_id("0000", "a", "01", 300001)["meter_id_h"] == "0000082493E1"
         assert gw.encode_meter_id("FFFF", "z", "10", 999999)["meter_id_h"] == "FFFFD14F423F"
         for bad in (("", "a", "01", 1), ("GG", "a", "01", 1), ("C1C4", "A", "01", 1),
-                    ("C1C4", "a", "1", 1), ("C1C4", "a", "11", 1), ("C1C4", "a", "01", 1)):
+                    ("C1C4", "a", "1", 1), ("C1C4", "a", "11", 1), ("C1C4", "a", "01", gw.SERIAL_MAX + 1)):
             with pytest.raises(ValueError):
                 gw.encode_meter_id(*bad)
 
-    def test_decode_clamps_serial_into_the_allowed_range(self):
-        decoded = gw.decode_meter_id([0xC1, 0xC4, 0x08, 0x00, 0x00, 0x00])
-        assert decoded["serial"] == gw.SERIAL_MIN and decoded["ver_label"] == "a" and decoded["ver_num"] == "01"
+    def test_decode_keeps_the_real_serial(self):
+        """序列号照实返回（2026-12-20 改的）：原来夹到 300001～999999 里——夹了，界面重算的表计 ID 就和设备里的对不上
+        （用户的设备：表计 ID C1C408200000 里的序列号是 0，原来夹成 300001，表单上成了 C1C4082493E1）"""
+        decoded = gw.decode_meter_id(bytes.fromhex("C1C408200000"))
+        assert decoded == {"vendor_hex": "C1C4", "ver_label": "a", "ver_num": "01", "serial": 0,
+                           "meter_id_d": "49604-a-01-0000000"}
+        # 夹过之后的值再算回去，正是表单上那个错的表计 ID
+        assert gw.encode_meter_id("C1C4", "a", "01", 300001)["meter_id_h"] == "C1C4082493E1"
+
+    def test_serial_has_no_range_limit(self):
+        """产品序列号不做范围限制（2026-12-21 用户定的：旧界面写的 300001～999999 不合适，他的设备读出来序列号就是 0）：
+        只查表计 ID 的 21 位放不放得下——放不下的数编进去会丢高位"""
+        assert (gw.SERIAL_MIN, gw.SERIAL_MAX) == (0, 2097151)
+        assert gw.encode_meter_id("C1C4", "a", "01", 0)["meter_id_h"] == "C1C408200000"   # 设备里的原值能原样写回去
+        assert gw.encode_meter_id("0000", "a", "01", 0)["meter_id_h"] == "000008200000"
+        assert gw.encode_meter_id("FFFF", "z", "10", gw.SERIAL_MAX)["meter_id_h"] == "FFFFD15FFFFF"
+        assert gw.encode_meter_id("C1C4", "a", "01", 131072)["meter_id_d"] == "49604-a-01-0131072"
+        for bad in (gw.SERIAL_MAX + 1, 9999999, -1):
+            with pytest.raises(ValueError, match="产品序列号"):
+                gw.encode_meter_id("C1C4", "a", "01", bad)
 
     def test_read(self):
         device = FakeDevice()
@@ -256,6 +275,48 @@ class TestDevice:
             gw.write_device(device.transact, 7, "C1C4192927C1", "RDM-2")
         assert caught.value.reason == "第 1 步「表计ID」失败：设备无响应（超时）"
         assert len(device.received) == 1
+
+    def test_write_reports_device_refusal_with_the_exception_code(self):
+        """设备回异常帧（功能码 + 0x80）时单独说"设备拒绝"，不和报文校验失败混在一起（2026-12-21 用户定的）"""
+        class Refusing(FakeDevice):
+            def __init__(self):
+                super().__init__()
+                self.writes_seen = 0
+
+            def transact(self, data):
+                frame = list(data)
+                assert mp.verify_crc(frame)
+                if not self._is_read(frame):
+                    self.writes_seen += 1
+                    self.received.append(frame)
+                    if self.writes_seen == 2:       # 第 2 步「设备型号」被设备拒绝
+                        return bytes(mp.append_crc([frame[0], frame[1] | 0x80, 0x04]))
+                return self._answer(frame)
+
+        device = Refusing()
+        with pytest.raises(gw.GwError) as caught:
+            gw.write_device(device.transact, 7, "C1C4192927C1", "RDM-2")
+        assert caught.value.reason == "第 2 步「设备型号」失败：设备拒绝了这次写入（Modbus 异常 04：从机设备故障）"
+        # 写了一半要说清状态：表计 ID 已经写进设备，设备里现在是"新表计 ID + 旧型号"
+        assert any("已完成 1 / 2 步（表计ID已写入设备）" in line for line in caught.value.lines)
+        assert any(line.startswith("回包：07 90 04") for line in caught.value.lines)
+        assert len(device.received) == 2             # 后面的步骤没有再发
+
+    def test_read_reports_device_refusal_too(self):
+        """读取被设备拒绝时同样分开说，不落进"响应帧解析失败"的兜底"""
+
+        class RefusingRead(FakeDevice):
+            def transact(self, data):
+                frame = list(data)
+                assert mp.verify_crc(frame)
+                if frame[1] == 0x66:
+                    return bytes(mp.append_crc([frame[0], frame[1] | 0x80, 0x02]))
+                return self._answer(frame)
+
+        with pytest.raises(gw.GwError) as caught:
+            gw.read_comm(RefusingRead().transact, 7)
+        assert caught.value.reason == "设备拒绝了这次读取（Modbus 异常 02：非法数据地址）"
+        assert any(line.startswith("请求  ") for line in caught.value.lines)
 
 
 # ===== 传感器状态、实时数据、阈值 =====
@@ -308,11 +369,14 @@ class TestStatusAndValues:
 # ===== 后台方法表（gw.*） =====
 
 @pytest.fixture
-def gateway(monkeypatch):
-    """后台的 gw.* 方法：串口换成替身，设备列表换成一个会记事的替身"""
+def gateway(monkeypatch, tmp_path):
+    """后台的 gw.* 方法：串口换成替身，设备列表换成一个会记事的替身。数据目录指到临时目录
+    （自定义波特率存在它的 config/ 里，不能落到真实的 config/）"""
+    monkeypatch.setattr(paths, "_root_override", str(tmp_path))
     device = FakeDevice(addr=7)
     recorder = Recorder(device)
-    store = SimpleNamespace(current_device_id="dev-1", slave_ids={"dev-1": 7, "dev-2": 3}, saved=0)
+    store = SimpleNamespace(current_device_id="dev-1", slave_ids={"dev-1": 7, "dev-2": 3}, saved=0,
+                            devices=[{"id": "dev-1", "name": "一号"}, {"id": "dev-2", "name": "二号"}])
     def get_device(device_id=None):
         device_id = device_id or "dev-1"
         return {"id": device_id, "slave_id": store.slave_ids[device_id]} if device_id in store.slave_ids else None
@@ -387,3 +451,77 @@ class TestApi:
         assert realtime["temp"] == pytest.approx(20.25) and realtime["pressure"] is None
         assert gateway.methods["gw.read_thresholds"]({})["lock2"] is None
         assert gateway.methods["gw.write_thresholds"]({"values": {"alarm": 1, "lock1": 2, "lock2": None, "overpress": 3}})["ok"]
+
+# ===== 用户自己加的波特率（2026-12-22 加的） =====
+
+CUSTOM = {**gw.BAUD_RATE_OF, 4: 115200}
+
+
+def _quiet_server():
+    return rpc.RpcServer(out=SimpleNamespace(write=lambda text: len(text), flush=lambda: None))
+
+
+class TestCustomBaud:
+    def test_write_comm_takes_the_full_table(self):
+        device = FakeDevice(addr=7)
+        recorder = Recorder(device)
+        result = gw.write_comm(recorder.transact, 7, 7, 4, 0, [2026, 1, 1, 0, 0, 0], recorder.set_baudrate,
+                               baud_rates=CUSTOM)
+        assert result["ok"] and device.received[0] == mp.build_gw_write_baud_frame(7, 4)
+        assert "baud 115200" in recorder.events  # 成功后上位机的串口切到这一项的波特率
+        for code in (9, -1):
+            with pytest.raises(ValueError, match="波特率代码必须是 0 / 1 / 2 / 3 / 4"):
+                gw.write_comm(recorder.transact, 7, 7, code, 0, [2026, 1, 1, 0, 0, 0], baud_rates=CUSTOM)
+        # 不给表：只有标准的四项
+        with pytest.raises(ValueError, match="波特率代码必须是 0 / 1 / 2 / 3$"):
+            gw.write_comm(recorder.transact, 7, 7, 4, 0, [2026, 1, 1, 0, 0, 0])
+
+    def test_add_write_and_remove(self, gateway):
+        methods = gateway.methods
+        options = lambda: methods["gw.baud_options"]({})["options"]  # noqa: E731
+        assert options() == [{"code": 0, "rate": 2400, "custom": False}, {"code": 1, "rate": 4800, "custom": False},
+                             {"code": 2, "rate": 9600, "custom": False}, {"code": 3, "rate": 19200, "custom": False}]
+        for params, message in (({"code": 2, "rate": 115200}, "标准的波特率"), ({"code": 256, "rate": 115200}, "0 到 255"),
+                                ({"code": 4, "rate": 0}, "波特率要在"), ({"code": 4, "rate": "x"}, "必须是整数")):
+            with pytest.raises(rpc.RpcError, match=message):
+                methods["gw.baud_add"](params)
+        assert len(options()) == 4
+        added = methods["gw.baud_add"]({"code": 4, "rate": 115200})["options"]
+        assert added[-1] == {"code": 4, "rate": 115200, "custom": True}
+        with pytest.raises(rpc.RpcError, match="已经加过"):
+            methods["gw.baud_add"]({"code": 4, "rate": 57600})
+        # 写自定义的编码：设备收到的帧里是编码 4，成功后上位机的串口切到 115200
+        result = methods["gw.write_comm"]({"addr": 7, "baud_code": 4, "parity_code": 0, "datetime": [2026, 1, 1, 0, 0, 0]})
+        assert result["ok"] and gateway.device.received[0] == mp.build_gw_write_baud_frame(7, 4)
+        assert "baud 115200" in gateway.recorder.events
+        # 设备正在用的不能删；标准的删不了
+        with pytest.raises(rpc.RpcError, match="正在用这个波特率"):
+            methods["gw.baud_remove"]({"code": 4})
+        with pytest.raises(rpc.RpcError, match="标准的波特率不能删"):
+            methods["gw.baud_remove"]({"code": 0})
+        # 读回来是别的编码之后就能删了
+        gateway.device.baud_code = 2
+        assert methods["gw.read_comm"]({})["baud_code"] == 2
+        assert len(methods["gw.baud_remove"]({"code": 4})["options"]) == 4
+        with pytest.raises(rpc.RpcError, match="已经不在了"):
+            methods["gw.baud_remove"]({"code": 4})
+
+    def test_added_items_come_back_after_a_restart_and_bad_entries_are_ignored(self, gateway, tmp_path):
+        gateway.methods["gw.baud_add"]({"code": 4, "rate": 115200})
+        path = tmp_path / "config" / "gw_baud.json"
+        assert json.loads(path.read_text(encoding="utf-8")) == [{"code": 4, "rate": 115200}]
+        server = _quiet_server()
+        try:
+            fresh = api.build_methods(server)["gw.baud_options"]({})["options"]
+        finally:
+            server.on_shutdown()
+        assert fresh[-1] == {"code": 4, "rate": 115200, "custom": True}
+        # 文件里混进坏的：标准的编码、不是整数的、不是对象的都不算
+        path.write_text(json.dumps([{"code": 4, "rate": 115200}, {"code": 1, "rate": 9600}, {"code": "x"}, "junk", {"code": 6}]),
+                        encoding="utf-8")
+        server = _quiet_server()
+        try:
+            fresh = api.build_methods(server)["gw.baud_options"]({})["options"]
+        finally:
+            server.on_shutdown()
+        assert [item["code"] for item in fresh] == [0, 1, 2, 3, 4]

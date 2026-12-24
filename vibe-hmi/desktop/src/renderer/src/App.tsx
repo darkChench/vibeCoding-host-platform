@@ -13,6 +13,8 @@ import { useStore } from './lib/store'
 import { AiAssistantPage } from './pages/AiAssistantPage'
 import { AlarmsPage } from './pages/AlarmsPage'
 import { DeviceManagePage } from './pages/DeviceManagePage'
+import { DevRegsPage } from './pages/DevRegsPage'
+import { DevRwPage } from './pages/DevRwPage'
 import { GwConfigPage } from './pages/gw/GwConfigPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { ModelConfigPage } from './pages/ModelConfigPage'
@@ -20,6 +22,7 @@ import { MonitorPage } from './pages/MonitorPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { ParamsPage } from './pages/ParamsPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { RegCatsPage } from './pages/RegCatsPage'
 import { SerialPage } from './pages/SerialPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { StatusPolicyPage } from './pages/StatusPolicyPage'
@@ -32,11 +35,14 @@ import { devices, startDevices } from './state/devices'
 import { monitorNotice, pollState, pollStopped, startMonitor } from './state/monitor'
 import { models, startModels } from './state/models'
 import { overview, startOverview, type OverviewData } from './state/overview'
+import { startExtCommands } from './state/extCommands'
 import { startSerialLog } from './state/serialLog'
 import { startSerialLogSave } from './state/serialLogSave'
 import { startSerialPorts } from './state/serialPorts'
+import { startSerialAuto } from './state/serialAuto'
 import { serialState, startSerialState } from './state/serial'
 import { startTheme, theme as themeState } from './state/theme'
+import { startTerminalDisplay } from './state/terminalDisplay'
 import { antdThemeFor } from './theme'
 
 // 和旧界面一样，默认打开设备总览
@@ -100,6 +106,9 @@ function Shell() {
     startSerialPorts()
     startSerialLog()
     startSerialLogSave()
+    startTerminalDisplay()
+    startSerialAuto()
+    startExtCommands()
     startDataDir()
     startAppInfo()
     startOverview()
@@ -167,8 +176,14 @@ function Shell() {
                   <HistoryPage />
                 ) : page === 'monitor' ? (
                   <MonitorPage onOpen={setPage} />
+                ) : page === 'devRw' ? (
+                  <DevRwPage onOpen={setPage} />
                 ) : page === 'gwConfig' ? (
                   <GwConfigPage />
+                ) : page === 'devRegs' ? (
+                  <DevRegsPage />
+                ) : page === 'regCats' ? (
+                  <RegCatsPage />
                 ) : page === 'settings' ? (
                   <SettingsPage />
                 ) : page === 'modelConfig' ? (

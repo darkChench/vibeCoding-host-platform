@@ -95,7 +95,7 @@ PySide6 应用
   ↕ window.hmi.call / onEvents（预加载脚本只暴露这几个函数）
 主进程（Node，只做壳）        vibe-hmi/desktop/src/main/      托管后台进程、转发、串口字节成帧
   ↕ 标准输入输出，一行一条 JSON
-Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{rpc,api,poller,gw,maintenance,model_config,assistant,regmgr}.py
+Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{rpc,api,poller,gw,maintenance,model_config,assistant,regmgr,serial_log,serial_auto,send_history,ext_commands}.py
                               → store / 协议 / 串口 / 历史库 / AI（不依赖 Qt）
 ```
 
@@ -106,6 +106,14 @@ Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{
 `model_config.py` 是模型提供商配置：给界面的配置里 API Key 是打码的，测试连接放到工作线程里做（结果走 `job.done`）。
 `regmgr.py` 是寄存器管理系统的客户端（2026-12-16）：登录（cookie `sid`）、翻页取产品和寄存器、把寄存器对应成参数、
 判断能不能导入；联网的都放到工作线程里做（结果走 `job.done`），密码只存在 `config/register_system.json`、交给界面的是打码后的。
+`serial_log.py` 是串口页的"日志保存"（2026-12-17）：自动保存开着时串口原始数据按档写进数据目录的 `history/`，开关和档位记在
+`config/serial_log.json`。数据目录放在哪由主进程定（`desktop/src/main/dataDir.ts`，2026-12-17）：安装版默认在用户数据目录下的
+`data/`，用户在系统设置页改过的位置记在同一处的 `data-dir.json`；后台只认启动参数 `--root`，换位置时主进程停后台、复制数据、
+写记录、再拉起。
+`serial_auto.py` 是串口页的自动发送（2026-12-18）：定时装在后台，切到别的页面照发，断开连接才停；`send_history.py` 是发送历史
+（发送栏手动的、自动发送的那一条、扩展指令里发的），存 `config/send_history.json`，和旧界面同一个文件、同一种格式。
+`ext_commands.py` 是串口页的扩展指令（2026-12-18）：指令、按 HEX 还是 ASCII 发、备注，存 `config/ext_commands.json`，
+界面整个读、整个写；原来存在界面本地存储里的那一份第一次启动时搬过去。
 `assistant.py` 是 AI 助手的一轮对话（模型 → 工具 → 总结），整轮在工作线程里做，中间的工具调用走 `ai.tool` 事件；
 它复用原来的 `src/ai/ai_tools.py`（工具）和 `src/ai/llm_client.py`（模型客户端），这两个文件不依赖 Qt。
 `src/ai/llm_worker.py` 仍然依赖 Qt，只给旧界面用。
@@ -122,7 +130,10 @@ Python 后台进程               vibe-hmi/src/backend_main.py → src/service/{
 | :--- | :--- | :--- |
 | 串口数据怎么分成帧 | 在主进程里按"静默 50 毫秒"分帧，排在事件攒批之前 | 按字节刚读出来的时刻量才准；攒批之后批间隔会超过 60 毫秒，会把一帧切碎 |
 | 串口状态怎么同步 | 只认后台的 `serial.state` 事件，连接期间每秒推一次 | 轮询结果和事件的先后没有保证，断开瞬间会被旧结果盖回去 |
-| 终端怎么渲染 | 行不折行，行高由内容算出来，只渲染看得见的行 | 行数再多也不卡；每秒 26 KB 数据涌入时实测 60 帧/秒 |
+| 终端怎么渲染 | 行不折行，行高由内容算出来，只渲染看得见的行；字号 9～40，按住 Ctrl 滚动滚轮改、记在界面的本地存储（2026-12-20） | 行数再多也不卡；每秒 26 KB 数据涌入时实测 60 帧/秒 |
 | 后台进程怎么收尾 | 关标准输入让它自己退出；强杀时结束整棵进程树 | 虚拟环境的 python.exe 是启动器，只杀它会留下占着串口的孤儿进程 |
 | 组件库的样式和 Tailwind 怎么共存 | 组件库的组件用 `style` 或外面套一层 `div` 定尺寸；调整组件库自己画出来的部分，写在样式表末尾不进图层的那一段 | 组件库的样式不在 CSS 图层里，会盖过 Tailwind 的工具类 |
 | 主题令牌怎么校验 | `design/antd-tokens.mjs` 照 ConfigProvider 的步骤算出全部令牌（含组件令牌），`check_tokens.py` 逐对校验对比度 | 主题里只写了一部分令牌，其余是组件库推导的；六个主色和状态色还是配色算法的输入，深色算法会把它们调暗（`theme.ts` 里在算法之后换回了定好的值） |
+| 设备读写页的卡片怎么排 | 一行三张等大的卡片，后台按设备记"参数名的次序"（`config/devrw_layout.json`）；拖到空位挪到最后、拖到有卡片的格子互换（`lib/devrwLayout.ts`，有单元测试） | 用户要能自己拖着排；任意坐标会对不齐、容易点错（2026-12-22） |
+| 设备的寄存器清单从哪来 | 设备带型号（寄存器管理系统的产品，存在设备上），清单取一次存本机 `config/device_registers.json`，"刷新清单"重取 | 现场常常连不上寄存器管理系统；不连也看得见（2026-12-22） |
+| 国网的自定义波特率 | 标准的 0～3 + 用户加的（编码 0～255），存 `config/gw_baud.json`；`gw.write_comm` 按整张表把编码换成波特率 | 他要"新增 4（波特率115200）作为用户扩展"；别的设备手册可能还有别的代码（2026-12-22） |

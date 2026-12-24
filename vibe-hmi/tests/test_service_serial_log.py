@@ -1,5 +1,7 @@
 """
-串口原始日志自动保存的测试（src/service/serial_log.py，以及 api.py 里对应的三个方法和接线；2026-12-17）。
+串口原始日志自动保存的测试（src/service/serial_log.py，以及 api.py 里对应的四个方法和接线；2026-12-17）。
+2026-12-23 起文件跟着终端的 ASCII / HEX 开关走（TestDisplay）：所以只管分帧、自动保存的那些测试先把记录器切到 HEX——
+它们的假帧（"AB CD"、"AA AA …"）正好能按 GBK 解成文字。
 
 前一半只测记录器：目录都在临时目录里，不碰 config/ history/。
 后一半走方法表：串口用替身，配置用内存里的假 store，历史库和数据目录（config/ save/ history/）都指到临时目录。
@@ -24,7 +26,9 @@ from src import store as store_module
 from src.protocol import modbus_protocol as mp
 from src.serial import serial_manager as sm_module
 from src.service import api, rpc
-from src.service.serial_log import DEFAULTS, MAX_FRAME_BYTES, MB_CHOICES, SerialLog, line_size, now_text, spaced_hex
+from src.service.serial_log import (
+    DEFAULT_DISPLAY, DEFAULTS, DISPLAY_MODES, MAX_FRAME_BYTES, MB_CHOICES, SerialLog, line_size, now_text, spaced_hex, text_of,
+)
 
 LIMIT_1MB = 1024 * 1024
 
@@ -68,6 +72,17 @@ class TestHelpers:
         assert line_size("2026-12-17 09:15:00.000", "tx", "TX", "01 03") == 23 + 2 + 2 + 5 + 8
         assert spaced_hex("0103AB") == "01 03 AB" and spaced_hex("") == ""
         assert now_text(datetime(2026, 12, 17, 9, 15, 0, 123456)) == "2026-12-17 09:15:00.123"
+        # 终端选 ASCII 时文件里会有汉字：按写进文件的 UTF-8 字节数（一个汉字 3 个），不然一档会估小
+        assert line_size("2026-12-17 09:15:00.000", "rx", "RX", "中国") == 23 + 2 + 2 + 6 + 8
+
+    def test_text_of_follows_the_terminal_rule(self):
+        """和终端里"是不是文字帧"一个规矩：按 GBK 解得开、不带控制字符（制表、回车、换行除外）才是文字"""
+        assert text_of(spaced_hex("54454D503D32352E330D0A")) == "TEMP=25.3\\r\\n"  # 回车、换行写成符号，一帧还是一行
+        assert text_of(spaced_hex("D6D0B9FA")) == "中国"
+        assert text_of("09") == "\t"  # 制表符照留
+        assert text_of("01 03 02 00 2B") == "01 03 02 00 2B"  # Modbus 帧：带控制字符，不是文字
+        assert text_of("41 42 FF") == "41 42 FF"  # 解不开的字节
+        assert text_of("不是 HEX") == "不是 HEX"  # 本来就不是帧，原样给回
 
 
 class TestSettings:
@@ -131,6 +146,7 @@ class TestSave:
 
     def test_manual_save_clears_so_no_line_is_written_twice(self, log):
         log.recorder.update_settings(max_mb=1)
+        log.recorder.set_display("hex")  # "BBBB…" 能解成文字，这一条只管"保存完清空"，按 HEX 记
         first_lines = feed(log.recorder, 10)
         first = log.recorder.save_now()
         for _ in range(2000):
@@ -206,6 +222,7 @@ class TestUnsolicitedData:
         assert read_text(info["path"]).endswith("  RX  01 03 AB CD") and info["lines"] == 1
 
     def test_a_pause_splits_frames(self, log):
+        log.recorder.set_display("hex")  # "AB CD" 能解成文字；这一条只管分帧
         log.recorder.push_rx("0103")
         time.sleep(0.09)
         log.recorder.push_rx("abcd")
@@ -220,6 +237,7 @@ class TestUnsolicitedData:
         assert read_text(info["path"]).endswith("  RX  01 03")
 
     def test_a_frame_is_cut_at_4096_bytes(self, log):
+        log.recorder.set_display("hex")  # 全是 AA、BB 的帧能解成文字；这一条只管 4096 字节处切开
         log.recorder.push_rx("AA" * MAX_FRAME_BYTES)
         log.recorder.push_rx("BB" * 4)
         log.recorder.flush_pending()
@@ -228,12 +246,64 @@ class TestUnsolicitedData:
 
     def test_rx_frames_auto_save_too(self, log):
         log.recorder.update_settings(max_mb=1)
+        log.recorder.set_display("hex")  # "CC CC …" 能解成文字；这一条只管设备推上来的帧也会自动保存
         for _ in range(2000):
             log.recorder.push_rx("CC" * 600)
             time.sleep(0.001)
             if log.reported:
                 break
         assert log.reported and log.reported[0]["auto"] is True
+
+
+class TestDisplay:
+    """文件跟着终端的 ASCII / HEX 开关走（2026-12-23 用户定的）"""
+    TEXT = spaced_hex("54454D503D32352E330D0A")  # "TEMP=25.3\r\n"
+    BINARY = "01 03 02 00 2B"  # Modbus 的回包：带控制字符，解不成文字
+
+    def test_defaults_to_ascii_like_the_terminal(self, log):
+        assert log.recorder.status()["display"] == "ascii" == DEFAULT_DISPLAY
+        assert DISPLAY_MODES == ("ascii", "hex")
+
+    def test_ascii_writes_text_frames_as_text_and_binary_as_hex(self, log):
+        log.recorder.record("tx", "TX", self.TEXT)
+        log.recorder.record("rx", "RX", self.BINARY)
+        lines = read_text(log.recorder.save_now()["path"]).split("\n")
+        assert [line.split("  ", 2)[2] for line in lines] == ["TEMP=25.3\\r\\n", "01 03 02 00 2B"]
+        # 攒了多少按写进去的文字算（13 个字符），不是按 HEX 的 32 个
+        log.recorder.record("tx", "TX", self.TEXT)
+        assert log.recorder.status()["buffered"] == 23 + 2 + 2 + 13 + 8
+
+    def test_hex_writes_hex(self, log):
+        log.recorder.set_display("hex")
+        assert log.recorder.status()["display"] == "hex"
+        log.recorder.record("tx", "TX", self.TEXT)
+        assert read_text(log.recorder.save_now()["path"]).endswith("  TX  " + self.TEXT)
+
+    def test_each_frame_follows_the_switch_at_that_moment(self, log):
+        """一个文件里两种都可能有：每一帧按记下它那一刻的开关写"""
+        log.recorder.record("tx", "TX", self.TEXT)
+        log.recorder.set_display("hex")
+        log.recorder.record("tx", "TX", self.TEXT)
+        log.recorder.set_display("ascii")
+        log.recorder.record("tx", "TX", self.TEXT)
+        lines = read_text(log.recorder.save_now()["path"]).split("\n")
+        assert [line.endswith("TEMP=25.3\\r\\n") for line in lines] == [True, False, True]
+        assert lines[1].endswith(self.TEXT)
+
+    def test_pushed_bytes_follow_the_switch_too(self, log):
+        log.recorder.push_rx("D6D0B9FA")
+        log.recorder.flush_pending()
+        log.recorder.set_display("hex")
+        log.recorder.push_rx("D6D0B9FA")
+        log.recorder.flush_pending()
+        lines = read_text(log.recorder.save_now()["path"]).split("\n")
+        assert lines[0].endswith("  RX  中国") and lines[1].endswith("  RX  D6 D0 B9 FA")
+
+    def test_newlines_in_a_frame_do_not_split_the_line(self, log):
+        """文字帧里的回车、换行写成 \r \n：文件里一帧还是一行"""
+        log.recorder.record("rx", "RX", spaced_hex("0D0A41420D430D0A"))
+        text = read_text(log.recorder.save_now()["path"])
+        assert len(text.split("\n")) == 1 and text.endswith("  RX  \\r\\nAB\\rC\\r\\n")
 
 
 class TestClose:
@@ -424,6 +494,7 @@ class TestSerialLogMethods:
 
     def test_data_the_device_pushes_is_recorded(self, backend):
         methods = backend.methods
+        methods["serial_log.set_display"]({"display": "hex"})  # "AB CD" 能解成文字；这一条只管设备推上来的字节也进文件
         methods["serial.connect"]({"port": "COM_FAKE"})
         sm_module.serial_manager._serial.rx += b"\xab\xcd"
         deadline = time.monotonic() + 2
@@ -458,6 +529,7 @@ class TestSerialLogMethods:
 
     def test_auto_save_tells_the_ui(self, backend):
         methods, out = backend.methods, backend.out
+        methods["serial_log.set_display"]({"display": "hex"})  # "AB AB …" 能解成文字；这一条只管自动保存发事件
         methods["serial_log.set_settings"]({"max_mb": 1})
         methods["serial.connect"]({"port": "COM_FAKE"})
         chunk = "AB " * 1000
@@ -470,6 +542,37 @@ class TestSerialLogMethods:
         params = event["params"]
         assert params["ok"] is True and params["auto"] is True and params["lines"] > 0 and params["bytes"] > 0
         assert os.path.isfile(params["path"])
+
+    def test_set_display_checks_its_argument(self, backend):
+        methods = backend.methods
+        assert methods["serial_log.get"]({})["display"] == "ascii"
+        for bad in ("ASCII", "text", "", None, True, 1):
+            assert error_of(methods["serial_log.set_display"], {"display": bad}).code == rpc.INVALID_PARAMS
+        assert error_of(methods["serial_log.set_display"], {}).code == rpc.INVALID_PARAMS
+        assert methods["serial_log.set_display"]({"display": "hex"})["display"] == "hex"
+        assert methods["serial_log.get"]({})["display"] == "hex"
+        # 它跟着界面终端的开关走，不是设置：不进配置文件
+        assert not (backend.root / "config" / "serial_log.json").exists()
+
+    def test_the_file_follows_the_terminal_switch(self, backend, monkeypatch):
+        """终端选着 ASCII（默认）：手发的 "TEMP=25.3" 和轮询收回的帧里，文字帧写文字、Modbus 帧还是 HEX；切到 HEX 后都写 HEX"""
+        monkeypatch.setattr(sm_module.serial, "Serial", EchoSerial)
+        methods = backend.methods
+        methods["serial.connect"]({"port": "COM_FAKE"})
+        methods["serial.send"]({"hex": "54454D503D32352E330D0A"})
+        methods["poll.start"]({"interval_s": 0.2})
+        try:
+            assert backend.out.wait_for(lambda m: m.get("event") == "log.line" and m["params"]["label"] == "RX")
+        finally:
+            methods["poll.stop"]({})
+        lines = [line.split("  ", 2)[1:] for line in read_text(methods["serial_log.save_now"]({})["path"]).split("\n")]
+        assert lines[0] == ["TX", "TEMP=25.3\\r\\n"]
+        assert lines[1][0] == "TX" and lines[1][1].startswith("01 03 03 E8 00 02 ")  # 轮询发出去的、收回来的还是 HEX
+        assert lines[2][0] == "RX" and lines[2][1].startswith("01 03 04 41 48 00 00 ") and re.fullmatch(r"[0-9A-F ]+", lines[2][1])
+        methods["serial_log.set_display"]({"display": "hex"})
+        methods["serial.send"]({"hex": "54454D503D32352E330D0A"})
+        lines = [line.split("  ", 2)[1:] for line in read_text(methods["serial_log.save_now"]({})["path"]).split("\n")]
+        assert lines == [["TX", "54 45 4D 50 3D 32 35 2E 33 0D 0A"]]
 
     def test_shutdown_writes_only_when_the_process_entry_asks_for_it(self, monkeypatch, tmp_path):
         monkeypatch.setattr(sm_module.serial, "Serial", FakeSerial)

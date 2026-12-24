@@ -9,22 +9,47 @@
     .venv/Scripts/python.exe -m pytest tests/test_service_config.py -v
 """
 import json
+import os
+import time
+from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
 
-from src import history_db, store as store_module
+from fake_bus import FakeBus
+from src import history_db, paths, store as store_module
+from src.protocol import modbus_protocol as mp
+from src.serial import serial_manager as sm_module
 from src.service import api, rpc
 
 
 class Sink:
-    """协议输出的替身：什么都不做"""
+    """协议输出的替身：不往任何地方写，只把发出来的消息按行记下来（等任务的结果用）"""
+
+    def __init__(self):
+        self.events = []
 
     def write(self, text):
+        for line in text.splitlines():
+            if line.strip():
+                self.events.append(json.loads(line))
         return len(text)
 
     def flush(self):
         pass
+
+    def wait(self, job_id: int, timeout: float = 10.0) -> dict:
+        """等到某个任务的 job.done：成功返回它的结果，失败把后台给的原因当成 RpcError 抛出来"""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for event in self.events:
+                if event.get("event") == "job.done" and event["params"]["job_id"] == job_id:
+                    done = event["params"]
+                    if done["ok"]:
+                        return done["result"]
+                    raise rpc.RpcError(done["error"])
+            time.sleep(0.01)
+        raise AssertionError(f"任务 {job_id} 在 {timeout} 秒内没有完成")
 
 
 @pytest.fixture
@@ -32,6 +57,8 @@ def config(monkeypatch, tmp_path):
     """一套指向临时目录的配置：真的 Store + 空的历史库 + 后台方法表"""
     files = tmp_path / "config"
     files.mkdir()
+    # 数据目录也指到临时目录：build_methods 里按数据目录建的几样（串口日志、设备读写的排列、国网的自定义波特率……）不落到真实的 config/
+    monkeypatch.setattr(paths, "_root_override", str(tmp_path))
     for name, filename in (("DEVICES_FILE", "devices.json"), ("PARAMS_FILE", "params.json"),
                            ("POLICY_FILE", "policy.json"), ("HISTORY_FILE", "send_history.json"),
                            ("MODEL_CONFIG_FILE", "model_config.json")):
@@ -39,10 +66,13 @@ def config(monkeypatch, tmp_path):
     monkeypatch.setattr(history_db, "_DB_DIR", str(tmp_path))
     monkeypatch.setattr(history_db, "DB_PATH", str(tmp_path / "history.db"))
     monkeypatch.setattr(api, "store", store_module.Store())
-    server = rpc.RpcServer(out=Sink())
+    sink = Sink()
+    server = rpc.RpcServer(out=sink)
     state = SimpleNamespace(
         methods=api.build_methods(server),
         shutdown=server.on_shutdown,
+        # 等某个任务的结果（见 _job）
+        wait_job=sink.wait,
         # 重新读一遍文件：模拟"关掉程序再打开"
         reopen=lambda: store_module.Store(),
         read=lambda filename: json.loads((files / filename).read_text(encoding="utf-8")),
@@ -53,6 +83,11 @@ def config(monkeypatch, tmp_path):
 
 def _call(config, method, /, **params):
     return config.methods[method](params)
+
+
+def _job(config, method, /, **params):
+    """调用一个放到工作线程里做的方法（它只返回任务号），等它做完：返回任务的结果，失败抛 RpcError"""
+    return config.wait_job(_call(config, method, **params)["job_id"])
 
 
 def _error(config, method, /, **params):
@@ -102,7 +137,7 @@ class TestDevices:
         first = api.store.devices[0]["id"]
         added = _call(config, "device.add", name="  2 号变压器 ", slave_id=2, desc="副变", location="二楼")
         assert added["device"] == {"id": "dev-002", "name": "2 号变压器", "slave_id": 2, "desc": "副变",
-                                   "location": "二楼", "param_count": 0}
+                                   "location": "二楼", "param_count": 0, "model_id": "", "model_name": ""}  # 型号没选是空串（2026-12-22 加的）
         assert [d["id"] for d in config.read("devices.json")] == [first, "dev-002"]
 
         changed = _call(config, "device.update", device_id="dev-002", name="2 号主变", slave_id=3, desc="", location="")
@@ -172,6 +207,7 @@ class TestParams:
         assert result["ok"] is True
         assert result["param"] == {"name": "humidity", "display": "湿度", "address": "0x0020",
                                    "category": "采样参数", "type": "float32", "access": "只读", "curve": "否", "status": "否",  # 状态展示没给按"否"存（2026-12-15 加的字段）
+                                   "button": "否", "devrw": "否",  # 按钮展示、关联到设备读写没给也按"否"存（2026-12-22 加的字段）
                                    "unit": "%RH", "decimals": 1, "min": "", "max": 100, "desc": "相对湿度"}
         assert config.reopen().params["dev-001"][-1]["name"] == "humidity"
 
@@ -501,7 +537,14 @@ def _seed_history():
     api.store.reload_alarms()
 
 
+def _clock_of(millis: int) -> str:
+    """毫秒 → YYYY-MM-DD HH:MM:SS.mmm（本地时间），断言里好读"""
+    return datetime.fromtimestamp(millis / 1000).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+
+
 class TestHistory:
+    """历史数据。查询和导出 2026-12-23 起是任务（history.query / history.export）：结果走 job.done，用 _job 等"""
+
     def test_devices_lists_orphans_after_existing_ones(self, config):
         _seed_history()
         result = _call(config, "history.devices")
@@ -522,29 +565,28 @@ class TestHistory:
         ]
         assert _error(config, "history.params").code == rpc.INVALID_PARAMS
 
-    def test_query_is_ordered_and_keeps_null_values(self, config):
+    def test_query_gives_one_series_per_param_in_the_order_asked(self, config):
+        """查询给每个参数一条曲线（时刻是毫秒、值照旧，NULL 也给），照选中的顺序；没抽样的点一个不少"""
         _seed_history()
+        day = "2026-11-27 "
 
-        result = _call(config, "history.query", device_id="dev-001", param_names=["temperature", "pressure"],
-                       start_time="2026-11-27 00:00:00", end_time="2026-11-27 23:59:59")
+        result = _job(config, "history.query", device_id="dev-001", param_names=["pressure", "temperature"],
+                      start_time=day + "00:00:00", end_time=day + "23:59:59")
 
-        assert result["count"] == 6
-        # 只按时间排序：同一时刻的两条谁先谁后没有规定，按时刻归组再比
-        by_time = {}
-        for row in result["rows"]:
-            by_time.setdefault(row["timestamp"][11:19], {})[row["param_name"]] = row["value"]
-        assert by_time == {
-            "10:00:00": {"temperature": 20.0, "pressure": 0.5},
-            "10:01:00": {"temperature": 21.0, "pressure": None},  # 采到了但读失败：值是 None
-            "10:02:00": {"temperature": 22.0, "pressure": 0.5},
-        }
-        assert [r["timestamp"] for r in result["rows"]] == sorted(r["timestamp"] for r in result["rows"])
-        only_old = _call(config, "history.query", device_id="dev-gone", param_names=["temperature"],
-                         start_time="2026-11-27 00:00:00", end_time="2026-11-27 23:59:59")
-        assert [r["value"] for r in only_old["rows"]] == [1.0, 2.0, 3.0]
-        narrowed = _call(config, "history.query", device_id="dev-001", param_names=["temperature"],
-                         start_time="2026-11-27 10:01:30", end_time="2026-11-27 23:59:59")
-        assert [r["value"] for r in narrowed["rows"]] == [22.0]
+        assert (result["count"], result["sampled"]) == (6, False)
+        assert [_clock_of(ms) for ms in result["series"][0]["times"]] == [
+            day + "10:00:00.000", day + "10:01:00.000", day + "10:02:00.000"]
+        assert [(item["name"], item["values"]) for item in result["series"]] == [
+            ("pressure", [0.5, None, 0.5]),  # 采到了但读失败：值是 None，曲线在这里断开
+            ("temperature", [20.0, 21.0, 22.0]),
+        ]
+        # 没选的设备（配置里没有、库里有数据的）照常；时间范围照常
+        only_old = _job(config, "history.query", device_id="dev-gone", param_names=["temperature"],
+                        start_time=day + "00:00:00", end_time=day + "23:59:59")
+        assert [(item["name"], item["values"]) for item in only_old["series"]] == [("temperature", [1.0, 2.0, 3.0])]
+        narrowed = _job(config, "history.query", device_id="dev-001", param_names=["temperature"],
+                        start_time=day + "10:01:30", end_time=day + "23:59:59")
+        assert narrowed["series"][0]["values"] == [22.0]
 
     def test_query_validation(self, config):
         good = {"device_id": "dev-001", "param_names": ["temperature"],
@@ -557,7 +599,43 @@ class TestHistory:
         assert _error(config, "history.query", **dict(good, end_time="")).code == rpc.INVALID_PARAMS
         assert "早于" in str(_error(config, "history.query", **dict(good, end_time="2026-11-27 10:00:00")))
         # 没选的设备也可以查（配置里没有、库里有数据的设备）；没有数据就是空
-        assert _call(config, "history.query", **dict(good, device_id="dev-gone")) == {"rows": [], "count": 0}
+        assert _job(config, "history.query", **dict(good, device_id="dev-gone")) == {
+            "count": 0, "sampled": False, "max_points": history_db.CURVE_MAX_POINTS, "series": []}
+
+    def test_export_is_a_job_that_writes_the_file_the_ui_picked(self, config, tmp_path):
+        """导出：后台把 CSV 写到界面用"另存为"选好的路径上，返回条数；列照选中的顺序，表头用参数的显示名和单位；
+        设备已经删了的，"设备"一列写"xxx（已删除）"，和设备列表里一样"""
+        _seed_history()
+        target = tmp_path / "导出" / "history.csv"
+        target.parent.mkdir()
+        window = {"start_time": "2026-11-27 00:00:00", "end_time": "2026-11-27 23:59:59"}
+
+        result = _job(config, "history.export", device_id="dev-001", param_names=["pressure", "temperature"],
+                      path=str(target), **window)
+        gone = _job(config, "history.export", device_id="dev-gone", param_names=["temperature"],
+                    path=str(target.with_name("gone.csv")), **window)
+
+        assert result == {"rows": 6, "times": 3, "params": 2}
+        assert gone == {"rows": 3, "times": 3, "params": 1}
+        lines = target.read_bytes().decode("utf-8").split("\r\n")
+        assert lines[0] == ("\ufeff时间" + "\u3000" * 12 + ",设备" + "\u3000" * 11
+                            + ",压力(MPa)" + "\u3000" * 5 + ",温度(℃)" + "\u3000" * 7)
+        assert lines[1] == '"=""2026-11-27 10:00:00.000""",设备1,0.5000,20.0000'
+        assert lines[2] == '"=""2026-11-27 10:01:00.000""",设备1,NaN,21.0000'
+        assert "dev-gone（已删除）,1.0000" in target.with_name("gone.csv").read_bytes().decode("utf-8")
+        assert not target.with_name("history.csv.part").exists()
+
+    def test_export_validation_and_failures(self, config, tmp_path):
+        good = {"device_id": "dev-001", "param_names": ["temperature"], "start_time": "2026-11-27 10:00:00",
+                "end_time": "2026-11-27 11:00:00", "path": str(tmp_path / "a.csv")}
+        assert _error(config, "history.export").code == rpc.INVALID_PARAMS
+        assert _error(config, "history.export", **dict(good, path="")).code == rpc.INVALID_PARAMS
+        assert _error(config, "history.export", **dict(good, param_names=[])).code == rpc.INVALID_PARAMS
+        assert "早于" in str(_error(config, "history.export", **dict(good, end_time="2026-11-27 10:00:00")))
+        # 写不进去（目录不存在）：任务失败，原因原样给界面；不留半个文件
+        with pytest.raises(rpc.RpcError, match="写不进去"):
+            _job(config, "history.export", **dict(good, path=str(tmp_path / "没有的目录" / "a.csv")))
+        assert not (tmp_path / "没有的目录").exists()
 
     def test_count_and_delete_with_time_range(self, config):
         _seed_history()
@@ -575,9 +653,9 @@ class TestHistory:
         assert result == {"samples": 4, "alarms": 1, "unack_count": 1}
         # 报警被删了之后，内存里的未确认数要跟着变（设备总览的数字用的是它）
         assert api.store.unack_count() == 1
-        left = _call(config, "history.query", device_id="dev-001", param_names=["temperature"],
-                     start_time="2026-11-27 00:00:00", end_time="2026-11-27 23:59:59")
-        assert [r["value"] for r in left["rows"]] == [20.0]
+        left = _job(config, "history.query", device_id="dev-001", param_names=["temperature"],
+                    start_time="2026-11-27 00:00:00", end_time="2026-11-27 23:59:59")
+        assert [item["values"] for item in left["series"]] == [[20.0]]
         # 另一台设备的数据不受影响
         assert _call(config, "history.count", device_id="dev-gone") == {"samples": 6, "alarms": 1, "unacked": 1}
 
@@ -623,13 +701,220 @@ class TestHistory:
         history_db.insert_batch("dev-001", {"temperature": 3.0}, "2026-11-27 10:30:01.000")
         window = {"device_id": "dev-001", "start_time": "2026-11-27 10:00:00", "end_time": "2026-11-27 10:30:00"}
 
-        assert _call(config, "history.query", param_names=["temperature"], **window)["count"] == 1
+        assert _job(config, "history.query", param_names=["temperature"], **window)["count"] == 1
         assert _call(config, "history.count", **window) == {"samples": 2, "alarms": 1, "unacked": 1}
         assert _call(config, "history.count_range",
                      start_time=window["start_time"], end_time=window["end_time"]) == {"samples": 2, "alarms": 1, "unacked": 1}
         assert _call(config, "history.delete", **window) == {"samples": 2, "alarms": 1, "unack_count": 0}
         # 已经带了毫秒的结束时间原样使用
         history_db.insert_batch("dev-001", {"temperature": 4.0}, "2026-11-27 11:00:00.500")
-        narrowed = _call(config, "history.query", device_id="dev-001", param_names=["temperature"],
-                         start_time="2026-11-27 11:00:00", end_time="2026-11-27 11:00:00.400")
+        narrowed = _job(config, "history.query", device_id="dev-001", param_names=["temperature"],
+                        start_time="2026-11-27 11:00:00", end_time="2026-11-27 11:00:00.400")
         assert narrowed["count"] == 0
+
+# ===== 型号、两个"画在哪"的下拉、设备读写页（2026-12-22 加的） =====
+
+SWITCH = {"name": "pumpSwitch", "display": "循环泵控制开关", "address": "1030", "category": "配置参数",
+          "type": "uint16", "access": "读写", "curve": "否", "unit": "-", "decimals": 0, "min": 0, "max": 1,
+          "desc": "1 启动，0 停止", "button": "是", "devrw": "是"}
+
+
+def _linked(config, **fields):
+    """往 dev-001 上加一条关联到设备读写的参数，返回它的名字"""
+    param = dict({"name": "p1", "display": "参数一", "address": "600", "category": "配置参数", "type": "uint16",
+                  "access": "读写", "curve": "否", "unit": "-", "decimals": 0, "min": 0, "max": 100, "devrw": "是"},
+                 **fields)
+    return _call(config, "param.save", device_id="dev-001", param=param)["param"]["name"]
+
+
+def _bus(monkeypatch, registers=None, refuse=()):
+    """串口换成替身（按 Modbus 协议回包的从站），当成已经连上"""
+    bus = FakeBus(registers, refuse)
+    monkeypatch.setattr(sm_module.serial_manager, "_is_connected", True)
+    monkeypatch.setattr(sm_module.serial_manager, "transact", bus.transact)
+    return bus
+
+
+def _fresh_methods():
+    """重新建一套方法表：里面按数据目录建的几样（排列、清单）重新从文件里读，相当于重启之后。用完要 shutdown"""
+    server = rpc.RpcServer(out=Sink())
+    return server, api.build_methods(server)
+
+
+class TestDeviceModel:
+    def test_model_is_stored_with_the_device(self, config):
+        added = _call(config, "device.add", name="甲", slave_id=3, model_id="1", model_name="变压器 A")
+        assert added["device"]["model_id"] == "1" and added["device"]["model_name"] == "变压器 A"
+        # 直接调 store 改设备、不给型号（旧的 PySide6 界面就是这样）：型号不动
+        api.store.update_device("dev-002", "乙", 4, "", "")
+        assert api.store.devices[1]["model_id"] == "1"
+        # 从新界面改、型号选回"没有"：清掉
+        changed = _call(config, "device.update", device_id="dev-002", name="乙", slave_id=4, model_id="", model_name="")
+        assert changed["device"]["model_id"] == "" and config.reopen().devices[1]["model_id"] == ""
+        picked = _call(config, "device.set_model", device_id="dev-002", model_id="3", model_name="空产品")
+        assert picked["device"]["model_name"] == "空产品" and config.reopen().devices[1]["model_id"] == "3"
+        assert "设备不存在" in str(_error(config, "device.set_model", device_id="nope", model_id="3"))
+
+    def test_devices_saved_before_models_existed_get_an_empty_one(self, config):
+        old = [{"id": "dev-001", "name": "老设备", "slave_id": 1, "desc": "", "location": ""}]
+        with open(store_module.DEVICES_FILE, "w", encoding="utf-8") as handle:
+            json.dump(old, handle)
+        assert store_module.Store().devices == [dict(old[0], model_id="", model_name="")]
+
+
+class TestParamFlags:
+    def test_button_and_devrw_are_saved_and_old_params_read_as_no(self, config):
+        saved = _call(config, "param.save", device_id="dev-001", param=SWITCH)["param"]
+        assert saved["button"] == "是" and saved["devrw"] == "是"
+        assert config.reopen().params["dev-001"][-1]["button"] == "是"
+        # 旧版本存下来的参数没有这两个字段：列出来时按"否"
+        for param in api.store.params["dev-001"][:4]:
+            param.pop("button", None)
+            param.pop("devrw", None)
+        listed = {p["name"]: p for p in _call(config, "param.list", device_id="dev-001")["params"]}
+        assert listed["temperature"]["button"] == "否" and listed["temperature"]["devrw"] == "否"
+
+    def test_a_switch_must_be_writable_and_on_the_page(self, config):
+        base = dict(PARAM, name="x1", address="500", category="配置参数", type="uint16", access="读写", min=0, max=1)
+        result = _call(config, "param.save", device_id="dev-001", param=dict(base, button="是", devrw="否"))
+        assert result["ok"] is False and "设备读写" in result["errors"]["devrw"] and "button" not in result["errors"]
+        result = _call(config, "param.save", device_id="dev-001", param=dict(base, access="只读", button="是", devrw="是"))
+        assert result["ok"] is False and "只读" in result["errors"]["button"]
+        result = _call(config, "param.save", device_id="dev-001", param=dict(base, type="bytes", button="是", devrw="是"))
+        assert result["ok"] is False and "字节串" in result["errors"]["button"]
+        result = _call(config, "param.save", device_id="dev-001", param=dict(base, devrw="maybe", button="huh"))
+        assert "按钮展示" in result["errors"]["button"] and "设备读写" in result["errors"]["devrw"]
+        assert _call(config, "param.save", device_id="dev-001", param=dict(base, button="yes", devrw="是"))["errors"]["button"]
+        assert _call(config, "param.save", device_id="dev-001", param=dict(base, devrw="yes"))["errors"]["devrw"]
+        # 只读的参数可以只关联到设备读写（页面上只显示当前值）
+        assert _call(config, "param.save", device_id="dev-001", param=dict(base, access="只读", devrw="是"))["ok"] is True
+
+    def test_bytes_length_is_kept(self, config):
+        """字节串参数的长度存得住（以前 _clean_param 里这一段写在 return 的后面走不到，长度总是丢成 6）"""
+        saved = _call(config, "param.save", device_id="dev-001", param={
+            "name": "meter_id", "display": "表计 ID", "address": "900", "category": "采样参数", "type": "bytes",
+            "access": "读写", "len": "16"})["param"]
+        assert saved["len"] == 16 and config.reopen().params["dev-001"][-1]["len"] == 16
+
+
+class TestDevRw:
+    def test_only_linked_params_are_listed_in_param_order(self, config):
+        names = [_linked(config, name="b", address="602"), _linked(config, name="a", address="601")]
+        _call(config, "param.save", device_id="dev-001", param=dict(PARAM, name="not_on_page", address="700"))
+        result = _call(config, "devrw.list", device_id="dev-001")
+        assert result["layout"] == names and result["custom"] is False
+        assert [p["name"] for p in result["params"]] == names
+        assert "设备不存在" in str(_error(config, "devrw.list", device_id="nope"))
+
+    def test_layout_is_saved_per_device_and_comes_back_after_a_restart(self, config):
+        _linked(config, name="a", address="601")
+        _linked(config, name="b", address="602")
+        _linked(config, name="c", address="603")
+        second = _call(config, "device.add", name="二号", slave_id=2)["device"]["id"]
+        assert _call(config, "devrw.layout_save", device_id="dev-001", names=["c", "a", "b"]) == {
+            "layout": ["c", "a", "b"], "custom": True}
+        # 另一台没排过，还是默认
+        assert _call(config, "devrw.list", device_id=second)["layout"] == []
+        # 重新建一套方法表（相当于重启）：排列从文件里读回来
+        server, fresh = _fresh_methods()
+        try:
+            listed = fresh["devrw.list"]({"device_id": "dev-001"})
+            assert listed["layout"] == ["c", "a", "b"] and listed["custom"] is True
+            assert [p["name"] for p in listed["params"]] == ["c", "a", "b"]
+        finally:
+            server.on_shutdown()
+
+    def test_layout_skips_names_not_on_the_page_and_appends_new_ones(self, config):
+        _linked(config, name="a", address="601")
+        _linked(config, name="b", address="602")
+        _call(config, "devrw.layout_save", device_id="dev-001", names=["b", "gone", "b"])
+        assert _call(config, "devrw.list", device_id="dev-001")["layout"] == ["b", "a"]
+        _linked(config, name="c", address="603")  # 排过之后才关联上的接在后面
+        assert _call(config, "devrw.list", device_id="dev-001")["layout"] == ["b", "a", "c"]
+        assert _call(config, "devrw.layout_reset", device_id="dev-001") == {"layout": ["a", "b", "c"], "custom": False}
+        assert _error(config, "devrw.layout_save", device_id="dev-001", names="abc").code == rpc.INVALID_PARAMS
+        # 排列只是这一页的：参数配置里的次序不变
+        assert [p["name"] for p in api.store.params["dev-001"] if p["name"] in ("a", "b", "c")] == ["a", "b", "c"]
+
+    def test_deleting_the_device_forgets_its_layout(self, config):
+        _linked(config, name="a", address="601")
+        _call(config, "devrw.layout_save", device_id="dev-001", names=["a"])
+        path = os.path.join(os.path.dirname(store_module.DEVICES_FILE), "devrw_layout.json")
+        assert json.loads(open(path, encoding="utf-8").read()) == {"dev-001": ["a"]}
+        _call(config, "device.delete", ids=["dev-001"])
+        assert json.loads(open(path, encoding="utf-8").read()) == {}
+
+    def test_read_batches_linked_params(self, config, monkeypatch):
+        _linked(config, name="a", address="601")
+        _linked(config, name="b", address="602")
+        _call(config, "param.save", device_id="dev-001",
+              param=dict(PARAM, name="far", address="900", type="uint16", access="读写", decimals=0, devrw="是"))
+        bus = _bus(monkeypatch, {601: 5, 602: 7, 900: 9})
+        result = _call(config, "devrw.read", device_id="dev-001")
+        assert result["device_id"] == "dev-001" and result["at"] > 0
+        assert {name: info["value"] for name, info in result["values"].items()} == {"a": 5.0, "b": 7.0, "far": 9.0}
+        assert all(info["ok"] for info in result["values"].values())
+        assert len(bus.received) == 2  # 601、602 挨着并成一帧，900 单独一帧
+        bus.received.clear()
+        result = _call(config, "devrw.read", device_id="dev-001", names=["b"])
+        assert list(result["values"]) == ["b"] and len(bus.received) == 1
+
+    def test_read_needs_the_port(self, config, monkeypatch):
+        _linked(config, name="a", address="601")
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
+        assert "串口未连接" in str(_error(config, "devrw.read", device_id="dev-001"))
+        _call(config, "param.delete", device_id="dev-001", names=["a"])
+        assert _call(config, "devrw.read", device_id="dev-001")["values"] == {}  # 一条都没有：不用读
+
+    def test_switch_write_sends_zero_or_one_and_reads_back(self, config, monkeypatch):
+        _call(config, "param.save", device_id="dev-001", param=SWITCH)
+        bus = _bus(monkeypatch, {1030: 0})
+        result = _call(config, "devrw.write", device_id="dev-001", name="pumpSwitch", value=True)
+        assert result == {"ok": True, "value": 1, "read_error": ""}
+        assert bus.registers[1030] == 1 and bus.received[0] == mp.build_write_frame(1, "1030", 1)
+        assert bus.received[1] == mp.build_read_frame(1, "1030", 1)  # 写成了顺手读回来
+        assert _call(config, "devrw.write", device_id="dev-001", name="pumpSwitch", value=False)["value"] == 0
+        assert _call(config, "devrw.write", device_id="dev-001", name="pumpSwitch", value="1")["value"] == 1
+
+    def test_write_checks_the_value_against_the_param(self, config, monkeypatch):
+        _linked(config, name="a", address="601")  # 量程 0 ～ 100，uint16
+        bus = _bus(monkeypatch, {601: 0})
+        for value in ("abc", 101, -1, 1.5, None):
+            assert _error(config, "devrw.write", device_id="dev-001", name="a", value=value).code == rpc.INVALID_PARAMS, value
+        assert "量程" in str(_error(config, "devrw.write", device_id="dev-001", name="a", value=101))
+        assert bus.received == []
+        assert _call(config, "devrw.write", device_id="dev-001", name="a", value="12.0")["value"] == 12
+
+    def test_write_is_refused_for_params_that_cannot_be_written(self, config, monkeypatch):
+        _bus(monkeypatch)
+        _call(config, "param.save", device_id="dev-001", param=dict(PARAM, name="ro", address="600", devrw="是"))  # 只读
+        _call(config, "param.save", device_id="dev-001", param=dict(PARAM, name="off", address="601", access="读写"))
+        writable = _linked(config, name="w", address="602")
+        assert "只读" in str(_error(config, "devrw.write", device_id="dev-001", name="ro", value=1))
+        assert _error(config, "devrw.write", device_id="dev-001", name="off", value=1).code == rpc.INVALID_PARAMS
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
+        assert "串口未连接" in str(_error(config, "devrw.write", device_id="dev-001", name=writable, value=1))
+
+    def test_device_refusal_is_reported_and_the_value_is_left_alone(self, config, monkeypatch):
+        _linked(config, name="a", address="601")
+        bus = _bus(monkeypatch, {601: 3}, refuse={601})
+        result = _call(config, "devrw.write", device_id="dev-001", name="a", value=8)
+        assert result == {"ok": False, "error": "设备拒绝了这次写入（Modbus 异常 04：设备故障）"}
+        assert bus.registers[601] == 3 and len(bus.received) == 1  # 被拒绝了不再重发
+
+    def test_wide_types_are_written_with_function_code_16(self, config, monkeypatch):
+        _linked(config, name="big", address="601", type="uint32", min="", max="")
+        _linked(config, name="temp", address="603", type="float32", decimals=2, min="", max="")
+        bus = _bus(monkeypatch)
+        assert _call(config, "devrw.write", device_id="dev-001", name="big", value=70000)["value"] == 70000
+        assert bus.registers[601] == 0x0001 and bus.registers[602] == 0x1170 and bus.received[0][1] == 0x10
+        assert _call(config, "devrw.write", device_id="dev-001", name="temp", value="25.5")["value"] == 25.5
+        assert [bus.registers[603], bus.registers[604]] == [0x41CC, 0x0000]
+        assert _error(config, "devrw.write", device_id="dev-001", name="big", value=-1).code == rpc.INVALID_PARAMS
+
+    def test_bytes_param_takes_hex_text(self, config, monkeypatch):
+        _linked(config, name="mid", address="601", type="bytes", len=4, min="", max="")
+        bus = _bus(monkeypatch)
+        assert "长度" in str(_error(config, "devrw.write", device_id="dev-001", name="mid", value="C1C4"))
+        assert _call(config, "devrw.write", device_id="dev-001", name="mid", value="C1 C4 08 20")["value"] == "C1 C4 08 20"
+        assert bus.registers[601] == 0xC1C4 and bus.registers[602] == 0x0820
