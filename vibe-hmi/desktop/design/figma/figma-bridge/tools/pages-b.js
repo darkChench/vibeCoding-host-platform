@@ -192,6 +192,28 @@ const formCard = (o = {}) => Card({
     Row(o.buttons || [Button('保存定义', { kind: 'primary', icon: 'save' })], { name: '按钮', gap: 8, crossAlign: 'center', ...(o.spread ? { w: 'fill' } : {}) }),
   ],
 });
+// 泵单次控制时间:用户设备上真实有的一条(uint32、读写、占两个寄存器 3702 / 3703、关联到设备读写)。"字序"两帧用,表里是它和循环泵控制开关。
+// 表里参数名那一格 140 宽放不下 20 个字符,照界面截断(表单里的框是全名)
+const ONCE = ['pump_once_ctrl_time', '泵单次控制时间', '3702', '配置参数', 'uint32', '读写', 'ms', '0', '', ''];
+const ONCE_ROWS = [paramRow(PUMP), paramRow(ONCE).map((cell, i) => (i === 0 ? cell.slice(0, 13) + '…' : cell))];
+// "字序"的两档(2026-12-25 加的):int32 / uint32 / float32 占两个寄存器,有的设备把 32 位数低字在前存;读、写都按它来,老的参数一律高字在前。
+// 起因是用户报的"uint32 写 1000 读回来是 196608"——后来(2026-12-28)查清是他从机代码的错、和字序无关,这个设置他选了留着
+const WORD_ORDERS = ['高字在前（标准）', '低字在前'];
+// 编辑泵单次控制时间时表单里的值:类型是 uint32,第四行在最大值后面多一个"字序"下拉,说明跟着占一格(别的类型第四行还是三个字段)。
+// o.open:"字序"的下拉开着(框是主色细边、里面的字变淡);列表挂在帧的 overlay 上(WORD_DROP)
+const onceRows = (o = {}) => [
+  formRow([['参数名', Input('pump_once_ctrl_time', { w: 'fill', mono: true })], ['显示名', filled('泵单次控制时间')], ['Modbus 地址', Input('3702', { w: 'fill', mono: true })], ['参数分类', pick('配置参数')]]),
+  formRow([['数据类型', pick('uint32')], ['访问权限', pick('读写')], ['单位', filled('ms')], ['小数位数', filled('0')]]),
+  formRow([['曲线展示', pick('否')], ['状态展示', pick('否')], ['按钮展示', pick('否')], ['关联到设备读写', pick('是')]]),
+  formRow([['最小值', ph('可不填')], ['最大值', ph('可不填')], ['字序', pick('高字在前（标准）', { open: o.open })], ['说明', ph('可选')]]),
+];
+// "字序"下拉开着的列表:每一档 36 高、选中的那档浅蓝底(和别的开着的下拉一个画法)。挂在下拉框下面 4、左缘对齐、和框一样宽
+// (正好盖在表单底下的按钮行上)。坐标是推上去之后在 Figma 里量的(下拉框 @768,612、225.5×36;预演量的是 618,差 6——
+// out/check-rw-1228.js),别照预演的写
+const wordOrderDrop = (x, y, w) => Col(WORD_ORDERS.map((label) => Row([T(label, { grow: 1, bold: label === WORD_ORDERS[0] })], {
+  name: '项/' + label, w: 'fill', h: 36, padding: [0, 12], crossAlign: 'center', radius: 'radius/sm', fill: label === WORD_ORDERS[0] ? C.soft : null,
+})), { name: '字序下拉', x, y, w, h: 'hug', padding: 4, fill: C.surface, stroke: C.border, radius: 'radius/md' });
+const WORD_DROP = { x: 768, y: 652, w: 226 };
 const paramsPage = (o) => Page(Object.assign({
   active: 'params', connected: true, tags: o.tags || L.TAGS, title: '参数配置',
   // 2026-12-16 页头右边多了"从寄存器管理系统导入"(设备下拉框左边):卡头本来就快满了,放不进去
@@ -257,7 +279,7 @@ const SUB2 = '变送器2 · Modbus RTU 参数定义';
 const EMPTY_BODY = [listCard([], { empty: true }), formCard()];
 
 /* ---- 从寄存器管理系统导入参数(用户 2026-12-16 给的任务书;界面先做的,设计稿同日傍晚补) ---- */
-// 三种样子都在一个对话框里,都在整扇窗口里居中:连接设置(560 宽)→ 选产品(920 宽)→ 勾选寄存器(920 宽)
+// 三种样子都在一个对话框里,都在整扇窗口里居中:连接设置(560 宽)→ 选产品(920 宽)→ 勾选寄存器(1100 宽,2026-12-25 起;原 920)
 const IMPORT_TITLE = '从寄存器管理系统导入参数';
 const SERVER = 'http://192.168.0.188:8080';
 const importBody = [listCard(PARAMS.map(paramRow), { checked: [0] }), formCard()];
@@ -306,26 +328,46 @@ const regmgrProducts = () => Dialog({
 // 寄存器清单:前七列定宽,"能不能导入"占剩下的(放得下"地址已被参数「pressure」占用"——原因是重点,不截断)。
 // 界面里原来是 68 / 150 / 104 / 76 / 52 / 64 / 84、占剩下的 230;2026-12-16 晚上对照的时候"导入后的分类"两边都改成 100
 // (表头六个字 70 宽,84 的时候压到了右边的内边距;设计稿的格子里也放不下)、"变量名"让到 136,占剩下的 228(RegmgrImportDialog.tsx 同步改了)
+// 2026-12-25 用户提"列不能拖动,名字长了不能直接看全":清单和两张主表一样能拖列宽(表头每一列右边有把手,平时看不见,见"拖列宽"那一帧),
+// 变量名、中文名默认各 208(放得下寄存器管理系统里最长的名字:变量名 25 个字符、中文名 15 个汉字),对话框跟着 920 → 1100,
+// "能不能导入"占剩下的 232。界面 2026-12-25 先改的,设计稿 2026-12-28 照界面补的。
 // 能导入的默认都勾上、写着绿色的"可以导入";不能导入的行勾选框和字都是次要色、勾不了,最右边红字写原因。只露出七行,其余的在表里滚动
 const REG_COLUMNS = [
-  { title: '地址', w: 68, mono: true }, { title: '变量名', w: 136, mono: true }, { title: '中文名', w: 104 }, { title: '类型', w: 76, mono: true },
+  { title: '地址', w: 68, mono: true }, { title: '变量名', w: 208, mono: true }, { title: '中文名', w: 208 }, { title: '类型', w: 76, mono: true },
   { title: '读写', w: 52 }, { title: '单位', w: 64 }, { title: '导入后的分类', w: 100 }, { title: '能不能导入' },
 ];
+// "拖列宽"那一帧:变量名从 208 拖到 224,正好放下那条 27 个字符的长名字;"能不能导入"让出 16,到它的最窄 216(界面里 fitColumnWidths 的规矩),
+// 那一列里最长的一条原因("字符串或字节数组，上位机不支持")跟着截断。别的列不动
+const REG_COLUMNS_DRAG = [
+  { title: '地址', w: 68, mono: true }, { title: '变量名', w: 224, mono: true }, { title: '中文名', w: 208 }, { title: '类型', w: 76, mono: true },
+  { title: '读写', w: 52 }, { title: '单位', w: 64 }, { title: '导入后的分类', w: 100 }, { title: '能不能导入' },
+];
+// "拖列宽"那一帧的两道线(帧的 overlay 用绝对坐标):参考线在"变量名"表头那一格的右缘,从表头顶到表格底。
+// 推上去之后在 Figma 里量的(out/check-rw-1228.js):对话框 1100 宽居中在 90、内边距 24 → 表格 @114,320、294 高(表头 36 + 七行 37 上下各差一点);
+// 勾选列 44 + 地址 68 + 变量名 224 → 450。和界面上量的(对话框 90～1190、110～690)一样
+const REG_GUIDE = { x: 450, top: 320, bottom: 614 };
 const REG_MONO = [true, true, false, true, false, false, false];
+// 名字长的两条(第三行):变量名 LONG_VAR 27 个字符——比寄存器管理系统里最长的 25 个还长 2 个,默认的 208 差一点放不下,界面里截断成"…"
+// (设计稿照界面截断);中文名是那边一条真的 15 个汉字的,这里去掉两个字放得下。"拖列宽"那一帧里换成没截断的
+const LONG_VAR = 'ch4_prediction_quality_flag';
 const REGISTERS = [
   ['2', 'backup_pressure', '备用压力', 'float', '只读', '无', '采样参数', '地址已被参数「pressure」占用'],
   ['100', 'oil_temp', '油温', 'float', '只读', '℃', '采样参数', ''],
-  ['102', 'load_rate', '—', 'uint16', '只读', '无', '采样参数', ''],
+  ['102', LONG_VAR.slice(0, 24) + '…', '密度（自适应）算法模式时间', 'float', '只读', '—', '采样参数', ''],
   ['104', 'set_point', '设定值', 'int16', '读写', 'kV', '配置参数', ''],
   ['106', 'big_count', '大计数', 'int32', '只读', '无', '采样参数', ''],
   ['108', 'serial_no', '序列号', 'uint32', '只读', '无', '采样参数', ''],
   ['110', 'device_name', '设备名', 'char', '—', '—', '—', '字符串或字节数组，上位机不支持'],
 ];
+// "拖列宽"那一帧的示例:变量名拖宽之后露出来;最后一列窄了,最长的那条原因截断
+const REGISTERS_DRAG = REGISTERS.map((r) => (r[0] === '102' ? [r[0], LONG_VAR].concat(r.slice(2))
+  : r[0] === '110' ? r.slice(0, 7).concat(['字符串或字节数组，上位机不…']) : r));
 const regRow = (r) => r.slice(0, 7)
   .map((v, i) => (r[7] ? T(v, { style: 'caption', color: C.sub, mono: REG_MONO[i] }) : v))
   .concat([Row([Icon(r[7] ? 'x' : 'check', 12, r[7] ? C.danger : C.success), T(r[7] || '可以导入', { style: 'caption', color: r[7] ? C.danger : C.success, name: '能不能导入' })], { name: '能不能导入', gap: 6, crossAlign: 'center' })]);
-const regmgrRegisters = () => Dialog({
-  title: IMPORT_TITLE, w: 920, name: '对话框/导入参数.勾选寄存器', footNote: '已勾选 7 条',
+// o.drag:正在拖"变量名"的列宽(列宽换成拖到的,示例里那条长名字露出来)。对话框 1100 宽(2026-12-25 从 920 加宽的,见 REG_COLUMNS 上面)
+const regmgrRegisters = (o = {}) => Dialog({
+  title: IMPORT_TITLE, w: 1100, name: '对话框/导入参数.勾选寄存器', footNote: '已勾选 7 条',
   body: [
     regmgrConnected(),
     // "‹ 换一个产品"是小号的文字按钮:32 高、12 的字、主要色,左右各 12(界面里量的);这一行因为它是 32 高(2026-12-16 晚上改的,原来只有 22)
@@ -334,7 +376,7 @@ const regmgrRegisters = () => Dialog({
       T('产品：变压器A（TX-100）', { bold: true }), T('· 启用的寄存器 12 条', { color: C.sub }),
     ], { name: '产品行', w: 'fill', gap: 8, crossAlign: 'center' }),
     Row([Button('全选', { size: 'sm' }), Button('全不选', { size: 'sm' }), Row([], { name: '撑开', grow: 1, h: 1 }), T('能导入的 7 条，不能导入的 5 条', { style: 'caption', color: C.sub, name: '统计' })], { name: '清单工具行', w: 'fill', gap: 8, crossAlign: 'center' }),
-    Table({ checkbox: true, headerChecked: true, checked: [1, 2, 3, 4, 5], disabled: [0, 6], rowH: 36, columns: REG_COLUMNS, rows: REGISTERS.map(regRow), name: '寄存器清单' }),
+    Table({ checkbox: true, headerChecked: true, checked: [1, 2, 3, 4, 5], disabled: [0, 6], rowH: 36, columns: o.drag ? REG_COLUMNS_DRAG : REG_COLUMNS, rows: (o.drag ? REGISTERS_DRAG : REGISTERS).map(regRow), name: '寄存器清单' }),
   ],
   buttons: [Button('取消', { kind: 'secondary' }), Button('导入 7 条', { kind: 'primary', icon: 'download' })],
 });
@@ -380,8 +422,11 @@ function params() {
       '连上之后选产品(920 宽):顶上一行是"已连接：地址 · 用户名"和"修改";产品一行一个(名称、型号、寄存器条数),已停用的排在后面、带灰标签;单选,主操作"下一步"(没选时是灰的)。',
       regmgrProducts()),
     importPage('06_参数配置.导入参数.勾选寄存器',
-      '勾选寄存器(920 宽):产品名和"换一个产品";工具行"全选""全不选";清单最多露出七行、多了在里面滚动。能导入的默认都勾上、写着绿色的"可以导入";不能导入的(字符串这类、名字当不了参数名、名字或地址在这台设备上已被占用)是灰的、勾不了,最右边红字写原因。左下角"已勾选 n 条",主操作"导入 n 条"。导入后轻提示"已导入 n 条到「设备」",有跳过的另弹一个框列出是哪几条、为什么;参数表、侧栏的点数跟着变。',
+      '勾选寄存器(1100 宽。2026-12-25 用户提"列不能拖动,名字长了不能直接看全"之后:变量名、中文名两列各 208,放得下寄存器管理系统里最长的名字,对话框从 920 加宽到这里;清单和两张主表一样能拖列宽,见下一帧):产品名和"换一个产品";工具行"全选""全不选";清单最多露出七行、多了在里面滚动。能导入的默认都勾上、写着绿色的"可以导入";不能导入的(字符串这类、名字当不了参数名、名字或地址在这台设备上已被占用)是灰的、勾不了,最右边红字写原因。名字特别长的(第三行那一条,变量名 27 个字符)默认差一点放不下、截断成"…",停上去看全文。左下角"已勾选 n 条",主操作"导入 n 条"。导入后轻提示"已导入 n 条到「设备」",有跳过的另弹一个框列出是哪几条、为什么;参数表、侧栏的点数跟着变。',
       regmgrRegisters()),
+    importPage('06_参数配置.导入参数.拖列宽',
+      '正在拖清单里"变量名"这一列的列宽(2026-12-25 用户提的"列不能拖动,名字长了不能直接看全"):做法和 02、06 两张主表一样——按住表头右边的把手左右拖,把手上是一道主色的竖线,表格右缘有一条参考线跟着鼠标。默认的 208 已经放得下寄存器管理系统里最长的名字(变量名 25 个字符、中文名 15 个汉字);更长的(这一条 27 个字符)默认差一点、截断成"…",停上去看全文,或者像这样把列拖宽——这里从 208 拖到了 224,整条名字露出来了;"能不能导入"让出 16、到它的最窄 216,那一列里最长的原因跟着截断,别的列不动。松手后记在本机,双击把手恢复默认宽度。',
+      regmgrRegisters({ drag: true }).concat(ResizeLines(REG_GUIDE.x, REG_GUIDE.top, REG_GUIDE.bottom))),
     paramsPage({
       name: '06_参数配置.分页', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
       note: '参数多了一页放不下(2026-12-16 用户提的,做法照寄存器管理系统):表格下面一条分页条——左边"共 N 条",右边上一页、页码、下一页和"每页几条"(10 / 20 / 30 / 100,默认 10,记在本机)。一共 10 条以内不画,和分页之前一样。勾选跨页保留,表头全选只选当前页;新增 / 关联 / 导入之后翻到新行所在的那一页。表头每一列的文字右边有一条 9 宽的把手,平时看不见,鼠标停上去或拖动时是一道主色的竖线(见下一帧)。格子里的文字不折行、超出截断(第三行那个长显示名);双击任何一格复制全文。',
@@ -398,6 +443,17 @@ function params() {
       name: '06_参数配置.开关参数', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
       note: '2026-12-22 用户新提的「设备读写」页(page-rw.js 的 15):新增 / 编辑参数的表单多了两个下拉——"按钮展示"和"关联到设备读写",和"曲线展示""状态展示"并排在第三行(都是"这条参数画在哪");最小值、最大值和说明挪到第四行(说明占两格),表单不变高。"关联到设备读写"选"是"的参数出现在设备读写页;"按钮展示"选"是"的在那边画成开关(给只有 0 / 1 两个值的参数用,比如循环泵控制开关)——选"是"时"关联到设备读写"自动变成"是",把"关联到设备读写"改回"否","按钮展示"也回到"否"。参数表里不列这两项(表已经有十列);要看哪几条关联到了设备读写,去那一页看。这一帧用卡头的分类筛选只看"配置参数"(变送器1 现在 16 条,筛出来两条:继电器和新加的"循环泵控制开关"),勾上它点"编辑勾选"。',
       body: [listCard(PUMP_ROWS, { checked: [1], filter: '配置参数', columns: PARAM_COLUMNS_P2 }), formCard({ title: '编辑参数：pumpSwitch', rows: pumpRows, buttons: [Button('保存定义', { kind: 'primary', icon: 'save' }), Button('取消修改', { kind: 'ghost' })] })],
+    }),
+    paramsPage({
+      name: '06_参数配置.字序', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '2026-12-25 加的"字序":类型是 int32 / uint32 / float32 的参数占两个寄存器,有的设备把 32 位数低字在前存——这一类参数的表单第四行在最大值后面多一个"字序"下拉,说明跟着占一格(别的类型第四行还是最小值、最大值、说明三个);读和写都按它来,老的参数没有这一项、一律高字在前。两档:"高字在前（标准）"(默认,Modbus 常见的写法)和"低字在前"(见下一帧)。起因是用户报的"uint32 写 1000 读回来是 196608"——后来(2026-12-28)查清是他从机代码的错、和字序无关,这个设置他选了留着(真的低字在前的设备用得上)。这一帧编辑的是用户设备上真实有的一条"泵单次控制时间"(uint32、读写、关联到设备读写),表里用分类筛选只看"配置参数"。设备寄存器页的寄存器没有这一项(它们的定义来自寄存器管理系统)。',
+      body: [listCard(ONCE_ROWS, { checked: [1], filter: '配置参数', columns: PARAM_COLUMNS_P2 }), formCard({ title: '编辑参数：pump_once_ctrl_time', rows: onceRows(), buttons: [Button('保存定义', { kind: 'primary', icon: 'save' }), Button('取消修改', { kind: 'ghost' })] })],
+    }),
+    paramsPage({
+      name: '06_参数配置.字序.下拉', device: '变送器1', subtitle: '变送器1 · Modbus RTU 参数定义', tags: L.TAGS_SAMPLING,
+      note: '点开"字序":两档——"高字在前（标准）"(选中的那档浅蓝底)和"低字在前"。列表挂在下拉框下面 4、左缘对齐、和框一样宽,盖在表单底下的按钮行上。按设备的寄存器手册选;选错了读回来的 32 位数会是另一个数(两个寄存器对调)。',
+      body: [listCard(ONCE_ROWS, { checked: [1], filter: '配置参数', columns: PARAM_COLUMNS_P2 }), formCard({ title: '编辑参数：pump_once_ctrl_time', rows: onceRows({ open: true }), buttons: [Button('保存定义', { kind: 'primary', icon: 'save' }), Button('取消修改', { kind: 'ghost' })] })],
+      overlay: [wordOrderDrop(WORD_DROP.x, WORD_DROP.y, WORD_DROP.w)],
     }),
   ]);
 }

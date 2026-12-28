@@ -21,7 +21,7 @@ from typing import Any, Callable
 from .. import history_db, history_export, paths
 from ..store import DEFAULT_POLICY, _parse_addr, store
 from ..serial.serial_manager import serial_manager
-from ..protocol.modbus_protocol import ModbusProtocol
+from ..protocol.modbus_protocol import WIDE_TYPES, ModbusProtocol
 from . import (assistant, devregs, devrw, ext_commands, gw, gw_baud, maintenance, model_config, regcats, regmgr, rpc,
                send_history, serial_auto, serial_log)
 from .poller import Poller
@@ -719,6 +719,11 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
                 cleaned["len"] = max(1, min(246, int(data.get("len") or 6)))
             except (TypeError, ValueError):
                 cleaned["len"] = 6
+        if cleaned["type"] in WIDE_TYPES and data.get("word_order") == "low":
+            # 字序（2026-12-25 用户提的）：占两个寄存器的参数，两个寄存器里是高字在前（Modbus 常见的写法）还是低字在前
+            # （有的设备这样存）。只有选了"低字在前"才存这个键——没存的（老的参数也是）都按高字在前；
+            # 别的值在 store.validate_param 里拦下，错误标在表单上
+            cleaned["word_order"] = "low"
         return cleaned
 
     def _linked_conflicts(data: dict, siblings: list) -> dict | None:
@@ -1523,11 +1528,11 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
 
     def _write_and_read(protocol: ModbusProtocol, param: dict, value) -> dict:
         """写一个参数，写成了顺手读回来（value 是读回来的值，读不回来是 None、原因在 read_error）。
-        写入不确认（用户定的），结果直接返回"""
-        result = protocol.write_param(param, value)
+        写入不确认（用户定的），结果直接返回。写和读回之间串口一直被占着（采样线程插不进来）"""
+        result = protocol.write_param_then_read(param, value)
         if not result["ok"]:
             return {"ok": False, "error": result["error"]}
-        read = Poller._for_ui({param["name"]: protocol.read_param(param)})[param["name"]]
+        read = Poller._for_ui({param["name"]: result["read"]})[param["name"]]
         return {"ok": True, "value": read["value"], "read_error": "" if read["ok"] else read["error"]}
 
     def devrw_write(params: dict) -> dict:
@@ -1543,6 +1548,47 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
         return _write_and_read(_protocol(slave), param, value)
+
+    def devrw_write_all(params: dict) -> dict:
+        """设备读写页的"写入全部"（2026-12-25 用户提的）：items 是 [{name, value}]，写这一页上的几条参数。
+        每一条都先过一遍 _write_value——只读的、值和类型、量程对不上的记在 errors 里，有一条不对就一条都不发。
+        都合法才写：地址连续的并成一帧、不连续的拆开，一帧失败就停，写成了的那些马上读回来。
+        可能要发不少帧，放到工作线程里（任务 tag 是 "devrw.write_all"）"""
+        device_id, slave = _target(params)
+        items = params.get("items")
+        if not isinstance(items, list) or not items:
+            raise rpc.invalid_params("items 要是 [{name, value}] 的列表")
+        page = {p["name"]: p for p in store.devrw_params(device_id)}
+        writes: list[tuple[dict, Any]] = []
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                raise rpc.invalid_params("items 里每一项要是 {name, value}")
+            param = page.get(item["name"])
+            if param is None:
+                raise rpc.invalid_params("这个参数不在设备读写页上")
+            if any(existing is param for existing, _ in writes):
+                raise rpc.invalid_params(f"参数「{item['name']}」给了两遍")  # 不猜该写哪个值
+            writes.append((param, item.get("value")))
+        if not serial_manager.is_connected:
+            raise rpc.RpcError("串口未连接")
+
+        def run() -> dict:
+            errors: dict[str, str] = {}
+            valid: list[tuple[dict, Any]] = []
+            for param, raw in writes:
+                if param.get("access") == "只读":
+                    errors[param["name"]] = "只读参数不能写入"
+                    continue
+                try:
+                    valid.append((param, _write_value(param, raw)))
+                except rpc.RpcError as e:
+                    errors[param["name"]] = str(e)
+            if errors:
+                return {"ok": False, "errors": errors, "results": {}, "values": {}, "frames": []}
+            outcome = _protocol(slave).write_params_many(valid, read_back=True)
+            return {**outcome, "values": Poller._for_ui(outcome["values"]), "at": int(time.time() * 1000)}
+
+        return {"job_id": server.start_job(run, tag="devrw.write_all")}
 
     # ===== 设备寄存器（2026-12-21 出的设计稿、2026-12-22 实现：按型号带出全部寄存器，手动读、写；文件见 devregs.py） =====
     registers = devregs.RegisterCache(os.path.join(root, "config", devregs.FILE_NAME))
@@ -1805,6 +1851,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         "devrw.list": devrw_list,
         "devrw.read": devrw_read,
         "devrw.write": devrw_write,
+        "devrw.write_all": devrw_write_all,
         "devrw.layout_save": devrw_layout_save,
         "devrw.layout_reset": devrw_layout_reset,
         "devregs.products": devregs_products,

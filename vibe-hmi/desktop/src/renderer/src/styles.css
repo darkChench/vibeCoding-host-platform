@@ -1277,7 +1277,9 @@ body .ant-modal.hmi-dialog .ant-table-wrapper .ant-table .ant-checkbox-wrapper {
    高度取 294（36 + 6×37 + 36）：第 7 行下面那道线被裁掉，肉眼上看不出；这样对话框是 522 高（偶数），居中落在整像素上，
    和设计稿导出的图能逐像素对上（295 的话对话框 523 高、落在半个像素上，导出图会少一行）。
    滚动条平时看不见，鼠标停上去才出现（上面的全局样式）；这里不让它占表格的宽度——往右借 8 像素，滚动条画在对话框右边的留白里，
-   表格始终是满宽的（和设计稿一样）。scrollbar-gutter: stable：候选不到 7 行、不用滚的时候这 8 像素也留着，表格的宽度不变 */
+   表格始终是满宽的（和设计稿一样）。scrollbar-gutter: stable：候选不到 7 行、不用滚的时候这 8 像素也留着，表格的宽度不变。
+ * 横向也在这层里滚（2026-12-25）：从寄存器管理系统导入参数的寄存器清单列宽能拖，拖到比框还宽时出横向滚动条，
+ * 表头照旧吸顶（页面里把组件库自己那一层的滚动关掉了，见 RegmgrImportDialog.tsx） */
 body .ant-modal.hmi-dialog .picker-table {
   max-height: 294px;
   overflow-y: auto;
@@ -1299,8 +1301,10 @@ body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
 }
 
 /* 表头的把手：贴着格子右边缘、9 宽、整格高（表头格子自己是定位过的，把手直接挂在它里面）。
-   按住左右拖；双击恢复这一列的默认宽度。格子右边的内边距是 12，把手压不到文字 */
-#root .ant-table-thead > tr > th .th-resizer {
+   按住左右拖；双击恢复这一列的默认宽度。格子右边的内边距是 12，把手压不到文字。
+   2026-12-25 起对话框里的表也有（从寄存器管理系统导入参数的寄存器清单）：对话框挂在 body 下，#root 开头的管不到，各带一份 */
+#root .ant-table-thead > tr > th .th-resizer,
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer {
   position: absolute;
   top: 0;
   right: 0;
@@ -1311,7 +1315,8 @@ body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
 }
 
 /* 鼠标停上去、或者正在拖这一列时，在这一列的右边界亮一条竖线 */
-#root .ant-table-thead > tr > th .th-resizer::after {
+#root .ant-table-thead > tr > th .th-resizer::after,
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer::after {
   content: '';
   position: absolute;
   top: 9px;
@@ -1322,15 +1327,27 @@ body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
 }
 
 #root .ant-table-thead > tr > th .th-resizer:hover::after,
-#root .ant-table-thead > tr > th .th-resizer.is-on::after {
+#root .ant-table-thead > tr > th .th-resizer.is-on::after,
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer:hover::after,
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer.is-on::after {
   background: var(--color-primary);
 }
 
-/* 格子里的字不折行：列挤窄了就截断（停上去看全文；双击照样复制到全文），不把一行撑高 */
-#root .table-box .ant-table-tbody > tr > td {
+/* 格子里的字不折行：列挤窄了就截断（停上去看全文；双击照样复制到全文），不把一行撑高。
+   对话框里只有包在 .table-box 里的表（能拖列宽的那些）这样，别的表不动 */
+#root .table-box .ant-table-tbody > tr > td,
+body .ant-modal.hmi-dialog .table-box .ant-table-tbody > tr > td {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+/* 组件库在"右边（左边）还有内容"时贴着 .ant-table-container 边缘画的那道阴影：对话框里横向滚动在外面那层（.picker-table），
+   容器跟着内容一起滚，这道阴影会跑到表格中间；它该不该亮组件库是看自己那一层的滚动算的（那一层这里关掉了），也不准——去掉
+   （2026-12-25，从寄存器管理系统导入参数的寄存器清单） */
+body .ant-modal.hmi-dialog .table-box .ant-table-container::before,
+body .ant-modal.hmi-dialog .table-box .ant-table-container::after {
+  display: none;
 }
 
 /* 拖动的时候：鼠标全程是调宽的样子，不要选中文字 */
@@ -2304,7 +2321,7 @@ body .ext-row input.ant-input.ext-edit-note {
 
 /* ---------- 设备读写页（2026-12-22）：一条参数一张卡片，能在网格里拖着排 ---------- */
 
-/* 网格：一行三张等大的卡片（列数写在页面的 style 里），卡片之间、上下左右都是 14。
+/* 网格：一行几张等大的卡片跟着网格的宽度走（页面按宽度算列数，写在 style 里；至少三张），卡片之间、上下左右都是 14。
    排版时不让选中文字（拖着卡片时鼠标会划过别的卡片的名字） */
 .rw-grid {
   display: grid;
@@ -2348,7 +2365,7 @@ body .ext-row input.ant-input.ext-edit-note {
   outline-offset: -2px;
 }
 
-/* 正在写入的开关卡片：变淡 */
+/* 正在写入的卡片变淡：开关写入中的那一张、"写入全部"要写的那几张 */
 .rw-tile.is-writing {
   opacity: 0.6;
 }

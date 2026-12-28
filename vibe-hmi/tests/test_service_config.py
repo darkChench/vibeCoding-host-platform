@@ -918,3 +918,77 @@ class TestDevRw:
         assert "长度" in str(_error(config, "devrw.write", device_id="dev-001", name="mid", value="C1C4"))
         assert _call(config, "devrw.write", device_id="dev-001", name="mid", value="C1 C4 08 20")["value"] == "C1 C4 08 20"
         assert bus.registers[601] == 0xC1C4 and bus.registers[602] == 0x0820
+
+    def test_write_all_groups_frames_and_reads_back(self, config, monkeypatch):
+        """写入全部（2026-12-25 用户提的）：地址挨着的并成一帧，不挨着的拆开，写成了的读回来"""
+        _linked(config, name="a", address="600")
+        _linked(config, name="b", address="601")
+        _linked(config, name="big", address="610", type="uint32", min="", max="")
+        _linked(config, name="lone", address="620")
+        bus = _bus(monkeypatch)
+        result = _job(config, "devrw.write_all", device_id="dev-001", items=[
+            {"name": "lone", "value": 4}, {"name": "big", "value": 1000}, {"name": "b", "value": 2}, {"name": "a", "value": 1}])
+        assert result["ok"] is True and result["at"] > 0
+        # 600、601 挨着并成一帧；610 自己一帧（32 位占两个寄存器）；620 只有一个寄存器、没挨着的，走功能码 06
+        assert [(frame[1], (frame[2] << 8) | frame[3]) for frame in bus.writes] == [(0x10, 600), (0x10, 610), (0x06, 620)]
+        assert bus.registers == {600: 1, 601: 2, 610: 0, 611: 1000, 620: 4}
+        assert {name: info["value"] for name, info in result["values"].items()} == {
+            "a": 1.0, "b": 2.0, "big": 1000.0, "lone": 4.0}
+        assert all(item["ok"] and item["sent"] for item in result["results"].values())
+        assert [entry["names"] for entry in result["frames"]] == [["a", "b"], ["big"], ["lone"]]
+
+    def test_write_all_sends_nothing_when_one_value_is_wrong(self, config, monkeypatch):
+        _linked(config, name="a", address="600")
+        _linked(config, name="b", address="601")
+        _linked(config, name="ro", address="610", access="只读")
+        _call(config, "param.save", device_id="dev-001", param=dict(PARAM, name="off", address="700", access="读写"))
+        bus = _bus(monkeypatch)
+        result = _job(config, "devrw.write_all", device_id="dev-001", items=[{"name": "a", "value": 1}, {"name": "ro", "value": 1}])
+        assert result["ok"] is False and result["errors"] == {"ro": "只读参数不能写入"} and bus.received == []
+        result = _job(config, "devrw.write_all", device_id="dev-001", items=[{"name": "a", "value": 1}, {"name": "b", "value": 500}])
+        assert "量程" in result["errors"]["b"] and bus.received == []
+        # 不在这一页上的、什么都没给、同一条给了两遍（不猜该写哪个值）：参数错误；串口没连上：连不上就报，不进任务
+        items = [{"name": "off", "value": 1}]
+        assert _error(config, "devrw.write_all", device_id="dev-001", items=items).code == rpc.INVALID_PARAMS
+        assert _error(config, "devrw.write_all", device_id="dev-001", items=[]).code == rpc.INVALID_PARAMS
+        items = [{"name": "a", "value": 1}, {"name": "a", "value": 2}]
+        assert _error(config, "devrw.write_all", device_id="dev-001", items=items).code == rpc.INVALID_PARAMS
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
+        assert "串口未连接" in str(_error(config, "devrw.write_all", device_id="dev-001", items=[{"name": "a", "value": 1}]))
+
+    def test_write_all_stops_at_the_first_failed_frame(self, config, monkeypatch):
+        _linked(config, name="a", address="600")
+        _linked(config, name="b", address="610")
+        _linked(config, name="c", address="620")
+        bus = _bus(monkeypatch, refuse={610})
+        result = _job(config, "devrw.write_all", device_id="dev-001",
+                      items=[{"name": "a", "value": 1}, {"name": "b", "value": 2}, {"name": "c", "value": 3}])
+        assert result["ok"] is False
+        assert {name: (item["ok"], item["sent"]) for name, item in result["results"].items()} == {
+            "a": (True, True), "b": (False, True), "c": (False, False)}
+        assert "设备拒绝" in result["results"]["b"]["error"] and "没有写" in result["results"]["c"]["error"]
+        assert len(bus.writes) == 2 and bus.registers.get(620) is None
+        assert {name: info["value"] for name, info in result["values"].items()} == {"a": 1.0}
+
+    def test_word_order_is_saved_only_when_chosen_and_used_both_ways(self, config, monkeypatch):
+        """字序（2026-12-25 加的：有的设备把 32 位数低字在前存。用户当时报的 uint32 写 1000 显示 196608，后来查清是从机代码的错）。
+        选了"低字在前"的才存这个键；读和写都按它来"""
+        _linked(config, name="time", address="601", type="uint32", min="", max="", word_order="low")
+        _linked(config, name="cnt", address="610", type="uint32", min="", max="")
+        _linked(config, name="n", address="620", type="uint16", word_order="low")  # 16 位的不看字序，不存
+        saved = {p["name"]: p for p in config.reopen().params["dev-001"]}
+        assert saved["time"]["word_order"] == "low" and "word_order" not in saved["cnt"] and "word_order" not in saved["n"]
+        bus = _bus(monkeypatch)
+        assert _call(config, "devrw.write", device_id="dev-001", name="time", value=1000)["value"] == 1000
+        assert [bus.registers[601], bus.registers[602]] == [1000, 0]  # 低字在前：1000 落在地址小的那个寄存器里
+        assert _call(config, "devrw.write", device_id="dev-001", name="cnt", value=1000)["value"] == 1000
+        assert [bus.registers[610], bus.registers[611]] == [0, 1000]  # 没选的按高字在前（原来的做法）
+        # 设备里低字在前存着的数：选了字序的读回来是 1000，没选的还是 196608
+        bus.registers[610] = 1000
+        bus.registers[611] = 0
+        values = {name: info["value"] for name, info in _call(config, "devrw.read", device_id="dev-001")["values"].items()}
+        assert values == {"time": 1000.0, "cnt": 65536000.0, "n": 0.0}
+        # 别的值在表单上就拦下
+        result = _call(config, "param.save", device_id="dev-001",
+                       param=dict(PARAM, name="bad", address="630", access="读写", devrw="是", word_order="middle"))
+        assert result["ok"] is False and "字序" in result["errors"]["word_order"]

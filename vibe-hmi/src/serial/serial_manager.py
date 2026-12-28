@@ -126,6 +126,16 @@ class SerialManager:
         """当前打开的串口名；没有连接时是空字符串"""
         return getattr(self._serial, "portstr", "") if self._serial is not None else ""
 
+    @property
+    def line_timing(self) -> tuple[int, int] | None:
+        """现在这条串口的 (波特率, 每个字节的位数)；没连接是 None。位数 = 起始位 1 + 数据位 + 校验位（没有校验是 0）+ 停止位，
+        8N1 是 10。算一帧在总线上传完要多久用（写入报文之间的间隔，2026-12-25）"""
+        ser = self._serial
+        if ser is None or not self._is_connected:
+            return None
+        parity_bits = 0 if ser.parity == "N" else 1
+        return int(ser.baudrate), int(round(1 + ser.bytesize + parity_bits + ser.stopbits))
+
     def connect(self, port: str, baudrate: int = 115200, bytesize: int = 8,
                 parity: str = "N", stopbits: float = 1, timeout: float = 0.1) -> bool:
         """打开串口。失败时返回 False 并记录错误信息（last_error），不回退模拟模式。
@@ -253,15 +263,17 @@ class SerialManager:
 
         # 真实模式：用锁独占串口，ReadThread 此时被挡在外面
         with self._serial_lock:
+            # 先清空接收缓冲区残留（上一条没读完的尾巴、来晚了的那一条），再发请求。
+            # 以前是发完请求才清：设备回得快时，回包开头的字节已经被清掉了，剩下的必然校验不过（2026-12-25 改的）
+            if self._serial.in_waiting:
+                self._serial.read(self._serial.in_waiting)
+
             # 发送请求
             self.send(request)
 
             timeout_ms = CONFIG["timeout_ms"]
             deadline = time.time() + timeout_ms / 1000 * (CONFIG["max_retries"] + 1)
             buf = b""
-            # 先清空接收缓冲区残留
-            if self._serial.in_waiting:
-                self._serial.read(self._serial.in_waiting)
 
             while time.time() < deadline:
                 n = self._serial.in_waiting
@@ -294,7 +306,15 @@ class SerialManager:
             return 1 + 1 + 1 + byte_count + 2  # slave + FC + byteCount + data + CRC
         if fc == 0x06:  # 写单寄存器 = echo
             return len(request)
-        if fc == 0x10:  # 写多寄存器 = 1+1+2+2+2 = 8
+        if fc == 0x10:
+            # 写多寄存器：标准回包 8 个字节；有的从站把整条请求原样回显（和请求一样长）。
+            # 前 8 个字节的 CRC 对得上就是标准回包，对不上就等它回显完（2026-12-25 改的：以前只认 8 个字节，
+            # 整帧回显的被截成前 8 个字节，校验必然报 CRC 错误，其实设备已经写进去了）
+            if len(buf) >= 8 and verify_crc(list(buf[:8])):
+                return 8
+            # 像是这一条请求的回显（头 6 个字节和请求相同）：等它回显完；别的还是按 8 个字节算，好早点报校验错误
+            if request[1] == 0x10 and buf[:6] == request[:6]:
+                return len(request)
             return 8
         if fc == GW_FC:
             # 国网协议：slave(1) + FC(1) + byteCount(1) + data(byteCount) + CRC(2)

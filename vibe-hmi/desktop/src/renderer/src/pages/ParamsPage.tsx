@@ -42,6 +42,12 @@ import type { ColumnBox } from '../components/tableColumns'
 
 const CATEGORIES = ['采样参数', '配置参数']
 const TYPES = ['uint8', 'int16', 'uint16', 'int32', 'uint32', 'float32', 'bool', 'bytes']
+/** 占两个寄存器的类型：只有它们有"字序"（两个寄存器里高字在前还是低字在前，2026-12-25 加的） */
+const WIDE_TYPES = ['int32', 'uint32', 'float32']
+const WORD_ORDERS = [
+  { value: 'high', label: '高字在前（标准）' },
+  { value: 'low', label: '低字在前' },
+]
 const ACCESSES = ['只读', '只写', '读写']
 // 筛选的名字并进了下拉框（第一项是"全部分类"）：卡头多了"关联参数"之后，带着标签放不下
 const CATEGORY_FILTERS = [{ value: 'all', label: '全部分类' }, ...CATEGORIES.map((item) => ({ value: item, label: item }))]
@@ -116,6 +122,8 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const [writing, setWriting] = useState(false)
   const watchType = Form.useWatch('type', form)
   const isBytesType = watchType === 'bytes'
+  /** int32 / uint32 / float32：表单里多一个"字序" */
+  const isWideType = WIDE_TYPES.includes(watchType ?? '')
   /** 正在修改的那一条的参数名；null 表示新增 */
   const [original, setOriginal] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -251,8 +259,8 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   function editSelected(): void {
     const target = pick()
     if (!target) return
-    // 旧版本的参数没有"状态展示""按钮展示""关联到设备读写"，都按"否"带出来
-    form.setFieldsValue({ ...target, status: target.status ?? '否', button: target.button ?? '否', devrw: target.devrw ?? '否' })
+    // 旧版本的参数没有"状态展示""按钮展示""关联到设备读写"，都按"否"带出来；没存字序的按"高字在前"
+    form.setFieldsValue({ ...target, status: target.status ?? '否', button: target.button ?? '否', devrw: target.devrw ?? '否', word_order: target.word_order ?? 'high' })
     setOriginal(target.name)
     setDirty(false)
   }
@@ -649,7 +657,8 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           requiredMark={false}
         >
           {/* 标签在控件上面、一行四个、每列等宽，列之间 16、行之间 12（设计稿的排法）。
-              第三行是四个"画在哪"的下拉（曲线展示、状态展示、按钮展示、关联到设备读写），第四行最小值、最大值、说明占两格 */}
+              第三行是四个"画在哪"的下拉（曲线展示、状态展示、按钮展示、关联到设备读写），第四行最小值、最大值、说明占两格
+              （int32 / uint32 / float32 在最大值后面多一个"字序"，说明跟着占一格） */}
           <div className="grid grid-cols-4 gap-x-4">
             <Form.Item
               name="name"
@@ -741,7 +750,9 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
             <Form.Item name="devrw" label="关联到设备读写">
               <Select options={YES_NO} aria-label="关联到设备读写" />
             </Form.Item>
-            {/* 第四行：最小值、最大值，说明占两格（字节串参数没有量程，说明独占一行） */}
+            {/* 第四行：最小值、最大值，说明占两格（字节串参数没有量程，说明独占一行）。
+                int32 / uint32 / float32 多一个"字序"（2026-12-25 加的：有的设备 32 位数低字在前。用户当时遇到的 uint32 写 1000
+                读回来是 196608，后来查清是从机代码的错、和字序无关，这个设置留着）：按设备实际情况选，读、写都按它来；说明跟着占一格 */}
             {!isBytesType && (
               <>
                 <Form.Item name="min" label="最小值">
@@ -750,9 +761,14 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                 <Form.Item name="max" label="最大值">
                   <Input placeholder="可不填" aria-label="最大值" />
                 </Form.Item>
+                {isWideType && (
+                  <Form.Item name="word_order" label="字序" initialValue="high">
+                    <Select options={WORD_ORDERS} aria-label="字序" />
+                  </Form.Item>
+                )}
               </>
             )}
-            <Form.Item name="desc" label="说明" className={isBytesType ? 'col-span-4' : 'col-span-2'}>
+            <Form.Item name="desc" label="说明" className={isBytesType ? 'col-span-4' : isWideType ? undefined : 'col-span-2'}>
               <Input placeholder="可选" aria-label="说明" />
             </Form.Item>
           </div>

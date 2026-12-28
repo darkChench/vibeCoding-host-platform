@@ -28,13 +28,17 @@ export function formatUptime(ms: number): string {
   return total >= 86400 ? `${Math.floor(total / 86400)} 天 ${clock}` : clock
 }
 
+/** 等于没有单位的几种写法："-"、空的，还有参数配置里"没填单位"从寄存器管理系统带过来存成的"无" */
+const NO_UNIT = new Set(['', '-', '无'])
+
 /**
- * 一个读数写成给人看的文字：数值按小数位（后面跟单位，单位是 "-" 或空的不跟）；字节串这类本来就是文字的原样给；
- * 没读到是 "--"；不是有限数的（"NaN" 这些后台写成的文字）照实显示（设备读写页、设备寄存器页用，2026-12-22）
+ * 一个读数写成给人看的文字：数值按小数位（后面跟单位，没有单位的不跟）；字节串这类本来就是文字的原样给；
+ * 没读到是 "--"；不是有限数的（"NaN" 这些后台写成的文字）照实显示（设备读写页、设备寄存器页用，2026-12-22）。
+ * 单位是"无"的也不跟在后面（2026-12-25 用户提的：没有单位的参数读数后面不要写"无"；参数配置表的"单位"一列不动）
  */
 export function valueText(value: number | string | null | undefined, decimals: number, unit?: string | null): string {
   if (value === null || value === undefined) return '--'
   if (typeof value === 'string') return value
   const shown = Number.isFinite(value) ? value.toFixed(decimals) : String(value)
-  return unit && unit !== '-' ? `${shown} ${unit}` : shown
+  return unit && !NO_UNIT.has(unit) ? `${shown} ${unit}` : shown
 }

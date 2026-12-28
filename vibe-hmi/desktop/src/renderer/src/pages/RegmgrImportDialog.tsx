@@ -6,6 +6,8 @@ import type { RegmgrConfig, RegmgrImportResult, RegmgrItem, RegmgrProduct } from
 import { Dialog, DialogBanner, showDialog } from '../components/Dialog'
 import { Check, ChevronLeft, CircleCheck, Download, Inbox, Plug, Save, X } from '../components/icons'
 import { EmptyHint, StatusTag } from '../components/ui'
+import { useResizableColumns } from '../components/tableSettings'
+import type { ColumnBox } from '../components/tableColumns'
 import { useFeedback } from '../lib/feedback'
 import { errorText } from '../lib/hmi'
 import { typeName } from '../lib/format'
@@ -20,7 +22,8 @@ import { RegmgrSettingsFields, type RegmgrSettingsForm } from './RegmgrSettingsF
  *              旁边是"修改"（密码留空就是不改）
  *   选产品     所有产品一行一个（名称、型号、寄存器条数），已停用的排在后面、标出来
  *   勾选寄存器 这个产品名下启用的寄存器按地址排好。能导入的默认都勾上；不能导入的（字符串这类、名字当不了参数名、
- *              名字或地址在这台设备上已被占用）置灰、勾不了，最右边用红字写明原因
+ *              名字或地址在这台设备上已被占用）置灰、勾不了，最右边用红字写明原因。列宽能拖，拖过的记在本机
+ *              （2026-12-25 用户提的，和设备管理、参数配置两张表一个做法；见 REGISTER_BOXES）
  * 导入之后两边不再联动：寄存器系统里改了，这里不会跟着变。
  *
  * 只在打开的时候才挂上（ParamsPage 里按条件渲染），关掉就卸载。
@@ -86,21 +89,42 @@ const productColumns: TableProps<RegmgrProduct>['columns'] = [
   { title: '寄存器', key: 'total', width: 100, align: 'right', render: (_, row) => `${row.total} 条` },
 ]
 
-// 寄存器清单：前七列定宽，"能不能导入"占剩下的（放得下"地址已被参数「backup_pressure」占用"——原因是这一列的重点，
-// 不截断）。地址、变量名、类型用等宽字。"导入后的分类"2026-12-16 晚上从 84 加宽到 100（表头六个字 70 宽，84 的时候压到了右边的内边距；
-// 设计稿里也是 100），让出来的从"变量名"扣（150 → 136，最长的 backup_pressure 还放得下）
+/**
+ * 寄存器清单每一列的宽度规矩（和 registerColumns 按 key 对应）：前七列定宽，"能不能导入"占剩下的——原因是这一列的重点，
+ * 尽量不截断（232 放得下"地址已被参数「pressure」占用"；参数名更长的，比如 backup_pressure，要 254，放不下就截断、停上去看全文）。
+ *
+ * 2026-12-25 用户说"列不能拖动，名字长了不能直接看全"。原来宽度是写死的（变量名 136、中文名 104），表头也没有把手。
+ * 现在这张表和设备管理、参数配置一样能拖列宽（components/tableSettings.tsx），拖过的记在本机。默认宽度也照真实数据放宽：
+ * 寄存器管理系统里的变量名长的有 25 个字符（Roboto Mono 12 号每个 7.2 宽，180）、中文名长的有 15 个汉字（180），
+ * 136 / 104 都得截断，所以两列都给 208（180 的字加 24 的内边距，再留 4），对话框跟着 920 → 1100（REGISTER_WIDTH）：
+ * 别的列不变，让出来的宽度都给"能不能导入"（原来 228，现在 232）。更长的名字停上去看全文，或者把列拖宽。
+ * "导入后的分类"的 100 是 2026-12-16 晚上从 84 加宽的（表头六个字 70 宽，84 的时候压到了右边的内边距）。
+ *
+ * min 是再挤也不能比它窄的宽度：窗口窄（对话框跟着变窄）、或者把别的列拖宽时各列按比例让，让到这里为止；
+ * 都到最窄还放不下，表格比框宽，在清单那一层里横向滚动
+ */
+const REGISTER_BOXES: ColumnBox[] = [
+  { key: 'address', base: 68, min: 68 },
+  { key: 'varName', base: 208, min: 136 },
+  { key: 'name', base: 208, min: 104 },
+  { key: 'type', base: 76, min: 70 },
+  { key: 'access', base: 52, min: 48 },
+  { key: 'unit', base: 64, min: 60 },
+  { key: 'category', base: 100, min: 100 },
+  { key: 'addable', base: 232, min: 216, flex: true },
+]
+
+// 寄存器清单：每一列多宽在 REGISTER_BOXES 里。地址、变量名、类型用等宽字；放不下的格子截断，停上去看全文（title）
 const registerColumns: TableProps<RegmgrItem>['columns'] = [
   {
     title: '地址',
     key: 'address',
-    width: 68,
     onCell: muted,
     render: (_, row) => <span className="font-mono">{row.register.address}</span>,
   },
   {
     title: '变量名',
     key: 'varName',
-    width: 136,
     ellipsis: { showTitle: false },
     onCell: muted,
     render: (_, row) => (
@@ -109,17 +133,16 @@ const registerColumns: TableProps<RegmgrItem>['columns'] = [
       </span>
     ),
   },
-  { title: '中文名', key: 'name', width: 104, ellipsis: true, onCell: muted, render: (_, row) => row.register.name || '—' },
+  { title: '中文名', key: 'name', ellipsis: true, onCell: muted, render: (_, row) => row.register.name || '—' },
   {
     title: '类型',
     key: 'type',
-    width: 76,
     onCell: muted,
     render: (_, row) => <span className="font-mono">{typeName(row.param?.type ?? row.register.type)}</span>,
   },
-  { title: '读写', key: 'access', width: 52, onCell: muted, render: (_, row) => row.param?.access ?? '—' },
-  { title: '单位', key: 'unit', width: 64, ellipsis: true, onCell: muted, render: (_, row) => row.param?.unit ?? '—' },
-  { title: '导入后的分类', key: 'category', width: 100, onCell: muted, render: (_, row) => row.param?.category ?? '—' },
+  { title: '读写', key: 'access', onCell: muted, render: (_, row) => row.param?.access ?? '—' },
+  { title: '单位', key: 'unit', ellipsis: true, onCell: muted, render: (_, row) => row.param?.unit ?? '—' },
+  { title: '导入后的分类', key: 'category', ellipsis: true, onCell: muted, render: (_, row) => row.param?.category ?? '—' },
   { title: '能不能导入', key: 'addable', render: (_, row) => <Addable row={row} /> },
 ]
 
@@ -151,6 +174,56 @@ function showSkipped(skipped: RegmgrImportResult['skipped'], added: number): voi
     </Dialog>
   ))
 }
+
+/**
+ * 勾选寄存器的那张表（2026-12-25 从对话框里拆出来的）：列宽能拖——表头文字右边有把手，拖过的记在本机，双击把手恢复默认，
+ * 和设备管理、参数配置两张表同一个做法（components/tableSettings.tsx）。单独成一个组件是因为量表格有多宽那一步
+ * 要在表格挂上来之后做，而对话框从"选产品"走到这一步时它才挂上
+ */
+function RegisterTable({
+  items,
+  picked,
+  onPicked,
+}: {
+  items: RegmgrItem[] | null
+  picked: Key[]
+  onPicked: (keys: Key[]) => void
+}) {
+  // 勾选那一列 44 宽，不归列宽设置管
+  const tableBox = useRef<HTMLDivElement>(null)
+  const { columns, scrollX } = useResizableColumns('regmgr-import', registerColumns, REGISTER_BOXES, tableBox, 44)
+  return (
+    // 拖列宽时的参考线画在 .table-box 上（styles.css）
+    <div ref={tableBox} className="table-box">
+      {/* 最多露出表头加 7 行，多了在这层里滚动；列拖宽到放不下时也在这层里横向滚动 */}
+      <div className="picker-table">
+        <Table
+          rowKey={rowKey}
+          size="small"
+          className="rows-36"
+          loading={items === null}
+          columns={columns}
+          dataSource={items ?? []}
+          scroll={{ x: scrollX }}
+          // 横向滚动交给外面那层：组件库给了 scroll.x 会让 .ant-table-content 自己滚，表头的吸顶就去贴它了，
+          // 纵向滚动（在外面那层）时表头不再吸顶；它自己不滚，表头就还是贴着外面那层的顶边
+          styles={{ content: { overflow: 'visible' } }}
+          pagination={false}
+          rowSelection={{
+            selectedRowKeys: picked,
+            onChange: onPicked,
+            columnWidth: 44,
+            getCheckboxProps: (row) => ({ disabled: !!row.problem, 'aria-label': `导入 ${row.register.varName}` }),
+          }}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** 寄存器清单那一步对话框多宽：照 REGISTER_BOXES 的默认宽度算出来的，放得下加宽后的"变量名""中文名"，
+ *  "能不能导入"还是占 232。选产品那一步还是 920（设计稿） */
+const REGISTER_WIDTH = 1100
 
 export function RegmgrImportDialog({
   deviceId,
@@ -390,7 +463,7 @@ export function RegmgrImportDialog({
     <Dialog
       open
       onClose={onClose}
-      width={editing ? 560 : 920}
+      width={editing ? 560 : product ? REGISTER_WIDTH : 920}
       title="从寄存器管理系统导入参数"
       testId="regmgr-import-dialog"
       footNote={!editing && product ? `已勾选 ${picked.length} 条` : undefined}
@@ -428,24 +501,7 @@ export function RegmgrImportDialog({
               </span>
             )}
           </div>
-          {/* 最多露出表头加 7 行，多了在这层里滚动（styles.css 的 .picker-table） */}
-          <div className="picker-table">
-            <Table
-              rowKey={rowKey}
-              size="small"
-              className="rows-36"
-              loading={items === null}
-              columns={registerColumns}
-              dataSource={items ?? []}
-              pagination={false}
-              rowSelection={{
-                selectedRowKeys: picked,
-                onChange: setPicked,
-                columnWidth: 44,
-                getCheckboxProps: (row) => ({ disabled: !!row.problem, 'aria-label': `导入 ${row.register.varName}` }),
-              }}
-            />
-          </div>
+          <RegisterTable items={items} picked={picked} onPicked={setPicked} />
         </>
       ) : (
         <>

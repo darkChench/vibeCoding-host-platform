@@ -14,9 +14,8 @@ import math
 import struct
 import random
 import time
-
-# Modbus 功能码
 import threading
+from typing import Any
 
 FC_READ_HOLDING = 0x03
 FC_WRITE_SINGLE = 0x06
@@ -158,7 +157,7 @@ def encode_write_data(param: dict, eng_value) -> list[int]:
     kind = param["type"]
     if kind == "float32":
         try:
-            return float32_to_bytes(float(eng_value))
+            return _order_words(float32_to_bytes(float(eng_value)), param)
         except (TypeError, ValueError, OverflowError):
             raise ValueError("要写的值得是数字") from None
     try:
@@ -166,8 +165,40 @@ def encode_write_data(param: dict, eng_value) -> list[int]:
     except (TypeError, ValueError, OverflowError):
         raise ValueError("要写的值得是数字") from None
     if param_reg_count(param) == 2:
-        return [(raw >> 24) & 0xFF, (raw >> 16) & 0xFF, (raw >> 8) & 0xFF, raw & 0xFF]
+        return _order_words([(raw >> 24) & 0xFF, (raw >> 16) & 0xFF, (raw >> 8) & 0xFF, raw & 0xFF], param)
     return [(raw >> 8) & 0xFF, raw & 0xFF]
+
+
+# 占两个寄存器的数值类型：字序只对它们有意义
+WIDE_TYPES = ("uint32", "int32", "float32")
+
+
+def low_word_first(param: dict) -> bool:
+    """参数的两个寄存器是不是低字在前。有的设备 32 位数这样存（2026-12-25 加的。用户当时报的 uint32 写 1000 读回来是 196608，
+    后来查清是用户从机代码的错、和字序无关；这个设置留着给真的低字在前的设备用，2026-12-28 用户定的）。
+    参数的 word_order 是 "low" 才算；没写这个键的（老的参数）、别的值都按高字在前（Modbus 常见的写法）"""
+    return param.get("type") in WIDE_TYPES and param.get("word_order") == "low"
+
+
+def _order_words(data: list[int], param: dict) -> list[int]:
+    """4 个字节（高字在前）按参数的字序排好：读和写都过这里，两头永远一致"""
+    return [data[2], data[3], data[0], data[1]] if low_word_first(param) else data
+
+
+# 写入报文之间的间隔（2026-12-25 用户定的）：上一条（请求加回包）在总线上传完用多久，回包到了以后就再等这么久的几倍，
+# 不少于 WRITE_GAP_MIN_S。9600 波特率 8N1 下写 2 个寄存器（13 + 8 字节）约 22 毫秒，等 44 毫秒；115200 下等 30 毫秒
+WRITE_GAP_FACTOR = 2
+WRITE_GAP_MIN_S = 0.03
+# 功能码 16 一帧最多写 121 个寄存器（Modbus 的规定是 0x79）
+MAX_WRITE_REGS = 0x79
+
+
+def write_gap_seconds(request_bytes: int, response_bytes: int, baud: int, bits_per_byte: int) -> float:
+    """上一条写请求（连同它的回包）发完、回包到了以后，下一帧发出之前等多少秒。
+    baud、bits_per_byte 拿不到（没连接、测试里的替身没有）就只等最少的那一段"""
+    if not baud or baud <= 0 or bits_per_byte <= 0:
+        return WRITE_GAP_MIN_S
+    return max(WRITE_GAP_MIN_S, WRITE_GAP_FACTOR * (request_bytes + response_bytes) * bits_per_byte / baud)
 
 
 # Modbus 异常响应（[slave, 功能码 + 0x80, 异常码, CRC]）里异常码的意思：写参数被拒绝时告诉用户是哪一种
@@ -1019,6 +1050,9 @@ def simulate_read_response(frame: list[int], param: dict) -> dict:
             (raw_value >> 24) & 0xFF, (raw_value >> 16) & 0xFF,
             (raw_value >> 8) & 0xFF, raw_value & 0xFF,
         ]
+    if reg_count == 2:
+        # 模拟的设备也按参数的字序存（低字在前的参数在模拟模式和接真设备读出来才一样）
+        data_bytes = _order_words(data_bytes, param)
 
     resp = append_crc([slave_id, FC_READ_HOLDING, byte_count] + data_bytes)
     return {"resp": resp, "raw_value": raw_value, "eng_value": eng_value}
@@ -1040,6 +1074,10 @@ def parse_read_response(resp: list[int], param: dict) -> dict:
         length = int(param.get("len") or 6)
         return {"raw_value": 0.0, "eng_value": format_bytes_value(data_bytes[:length])}
 
+    if reg_count == 2:
+        # 32 位的数：按参数的字序把两个字排成高字在前（和 encode_write_data 反着来）
+        data_bytes = _order_words(list(data_bytes[:4]), param)
+
     if param["type"] == "float32":
         raw_value = bytes_to_float32(data_bytes)
         eng_value = round(raw_value, decimals)
@@ -1058,7 +1096,10 @@ def parse_read_response(resp: list[int], param: dict) -> dict:
     return {"raw_value": raw_value, "eng_value": eng_value}
 
 
-_IO_LOCK = threading.Lock()   # 全进程一把收发锁：轮询线程和参数写入的 RPC 不把两帧挤在同一条串口上（2026-12-21 加的）
+# 全进程一把收发锁：轮询线程和参数写入的 RPC 不把两帧挤在同一条串口上（2026-12-21 加的）。
+# 可重入（2026-12-25 改的）：几帧连着发的一段（写完读回、"写入全部"的好几帧）整段拿住它，里面的单次收发再拿一次也不卡住，
+# 采样线程的读帧插不到两帧中间去
+_IO_LOCK = threading.RLock()
 
 
 class ModbusProtocol:
@@ -1074,6 +1115,8 @@ class ModbusProtocol:
         self._use_mock = False  # mock transport 开关
         self._serial_manager = None  # 串口管理器（注入后走真实/模拟串口）
         self._log_callback = None  # 日志回调（接串口控制台，由调用方注入）
+        # 上一条是不是写请求、它的回包什么时候到的：下一条发出之前要按它等一会儿（见 _wait_write_gap）
+        self._after_write: tuple[int, int, float] | None = None
 
     def set_mock_transport(self, enabled: bool):
         """启用/禁用模拟回包（原型阶段用 True，PySide6 阶段用真实 pymodbus）"""
@@ -1121,12 +1164,27 @@ class ModbusProtocol:
             return False
         return True
 
+    def _wait_write_gap(self) -> None:
+        """上一条是写请求：它的回包到了以后，按波特率和那条报文的长短等一会儿，再发下一条（2026-12-25 用户定的）。
+        只在走真串口时等；纯模拟的那条路没有总线，不等"""
+        if not self._after_write:
+            return
+        request_len, response_len, ended = self._after_write
+        self._after_write = None
+        if self._serial_manager is None:
+            return
+        baud, bits = getattr(self._serial_manager, "line_timing", None) or (0, 0)
+        left = write_gap_seconds(request_len, response_len, baud, bits) - (time.monotonic() - ended)
+        if left > 0:
+            time.sleep(left)
+
     def _transact_once(self, frame: list[int], param: dict | None, is_write: bool) -> dict:
         """单次收发。
 
         优先级：serial_manager（真实/模拟串口）> _use_mock（纯模拟）。
         可能返回：ok / timeout / crc_error。
         """
+        self._wait_write_gap()
         hex_frame = " ".join(f"{b:02X}" for b in frame)
         self._log("tx", "TX", hex_frame)
 
@@ -1136,9 +1194,12 @@ class ModbusProtocol:
             if not self._serial_manager.is_connected:
                 self._log("rx", "TIMEOUT", "串口未连接")
                 return {"type": "timeout"}
-            # 锁包住整个一问一答：两条帧不会交错（2026-12-21 加的）
+            # 锁包住整个一问一答：两条帧不会交错（2026-12-21 加的）。外面已经拿住这把锁的（几帧连着发的一段）这里直接进
             with _IO_LOCK:
                 resp_bytes = self._serial_manager.transact(bytes(frame))
+            if frame[1] in (FC_WRITE_SINGLE, FC_WRITE_MULTI):
+                # 这一条是写请求：记下它多长、回包（或没等到）什么时候完，下一条发出之前等一会儿
+                self._after_write = (len(frame), len(resp_bytes or b""), time.monotonic())
             if resp_bytes is None or len(resp_bytes) == 0:
                 self._log("rx", "TIMEOUT", f"等待 {CONFIG['timeout_ms']}ms 无响应")
                 # 累计请求失败次数（用于稳定的累计丢包率）
@@ -1372,7 +1433,16 @@ class ModbusProtocol:
             else:
                 frame = build_write_frame(self.slave_id, param["address"], (data[0] << 8) | data[1])
 
-        multi = frame[1] == FC_WRITE_MULTI  # 功能码 16 的回包不是整帧原样回来，见下面的校验
+        outcome = self._send_write(frame)
+        if outcome["ok"]:
+            return outcome
+        return {"ok": False, "error": outcome["error"], "retried": outcome["retried"]}
+
+    def _send_write(self, frame: list[int]) -> dict:
+        """发一帧写请求（功能码 06 或 16），等回包、校验。write_param（写一个）和 write_params_many（写入全部）共用。
+        回包是请求帧原样回来、或者是功能码 16 的 8 字节回包（头 6 个字节和请求相同）才算写成了；
+        设备明确拒绝（异常响应）不再重试——重发也是一样；超时、CRC 错误、回包对不上重试一次"""
+        multi = frame[1] == FC_WRITE_MULTI
         last_error = ""
         retried = 0
 
@@ -1388,13 +1458,12 @@ class ModbusProtocol:
                     return {"ok": True, "frame": frame, "response": resp, "retried": retried}
                 refused = _refused_text(resp, frame)
                 if refused:
-                    # 设备明确拒绝了（异常响应）：重发也是一样，不再重试
-                    return {"ok": False, "error": refused, "retried": retried}
+                    return {"ok": False, "error": refused, "retried": retried, "frame": frame, "response": resp}
                 last_error = "写响应与请求不匹配"
                 if attempt < CONFIG["max_retries"]:
                     retried += 1
                     continue
-                return {"ok": False, "error": last_error, "retried": retried}
+                return {"ok": False, "error": last_error, "retried": retried, "frame": frame}
 
             if result["type"] == "timeout":
                 last_error = "从站无响应（超时）"
@@ -1402,13 +1471,111 @@ class ModbusProtocol:
                 if attempt < CONFIG["max_retries"]:
                     retried += 1
                     continue
-                return {"ok": False, "error": last_error, "retried": retried}
+                return {"ok": False, "error": last_error, "retried": retried, "frame": frame}
 
             if result["type"] == "crc_error":
                 last_error = "回包 CRC 错误"
                 if attempt < CONFIG["max_retries"]:
                     retried += 1
                     continue
-                return {"ok": False, "error": last_error, "retried": retried}
+                return {"ok": False, "error": last_error, "retried": retried, "frame": frame}
 
-        return {"ok": False, "error": last_error or "未知错误", "retried": retried}
+        return {"ok": False, "error": last_error or "未知错误", "retried": retried, "frame": frame}
+
+    def write_param_then_read(self, param: dict, value) -> dict:
+        """写一个参数，写成了马上读回来。两帧之间串口一直被占着：采样线程的读帧插不进写和读回中间
+        （设备写完要缓一缓时，插进来一帧读容易两帧都坏）。读的结果在 "read" 里，没写成时没有"""
+        with _IO_LOCK:
+            written = self.write_param(param, value)
+            if not written["ok"]:
+                return written
+            return {**written, "read": self.read_param(param)}
+
+    def write_params_many(self, writes: list[tuple[dict, Any]], read_back: bool = False) -> dict:
+        """把多条参数一次写下去（设备读写页的"写入全部"，2026-12-25 用户提的）。
+        writes 是 (参数, 要写的值) 的列表：数值参数给数字，字节串给 HEX 文本。read_back 是真：写成了的那些马上读回来。
+
+        规矩：
+          - 先把每一条都编码好。有一条不合法（值和类型、长度对不上，地址互相重叠）就一条都不发，返回 ok 是 False、
+            invalid 里是每一条的原因；
+          - 按地址排序，地址严格连续的（下一个的地址 == 上一个的末地址）并成一帧，不连续的拆开；一帧最多 MAX_WRITE_REGS 个
+            寄存器。只有一个寄存器、又没有挨着的，用功能码 06（和单条写入一样）；别的用功能码 16；
+          - 整段时间串口被占着；上一帧的回包到了以后按波特率和报文长短等一会儿再发下一帧（_wait_write_gap）；
+          - 一帧失败就停：这一帧里的参数报原因，后面的标成没有写（sent 是 False）。
+
+        返回 {"ok": 全部写成了没有, "results": {参数名: {"ok", "error", "sent"}}, "frames": 每一帧的流水,
+              "values": read_back 时读回来的值 {参数名: {"ok", "value", "error"}}}（有一条不合法时多一个 "invalid"）"""
+        names = [param["name"] for param, _ in writes]
+        if self.connection_state != "connected":
+            return {"ok": False, "results": {name: {"ok": False, "sent": False, "error": "串口未连接"} for name in names}, "frames": []}
+
+        # 逐条编码：有一条不合法就一条都不发
+        encoded: list[tuple[dict, list[int]]] = []
+        invalid: dict[str, str] = {}
+        for param, value in writes:
+            try:
+                if param.get("type") == "bytes":
+                    data = _hex_to_bytes(value)
+                    if data is None:
+                        raise ValueError("内容要是偶数位的十六进制（如 C1C408200004）")
+                    length = int(param.get("len") or 6)
+                    if len(data) != length:
+                        raise ValueError(f"长度要是 {length} 字节（现在是 {len(data)}）")
+                else:
+                    data = encode_write_data(param, value)
+            except ValueError as e:
+                invalid[param["name"]] = str(e)
+            else:
+                encoded.append((param, data))
+        encoded.sort(key=lambda item: parse_address(item[0]["address"]))
+        for (before, data), (after, _) in zip(encoded, encoded[1:]):
+            end = parse_address(before["address"]) + (len(data) + 1) // 2
+            if parse_address(after["address"]) < end:
+                # 两条参数的寄存器叠着：并成一帧的话同一个寄存器要写两个值，写不下去
+                invalid.setdefault(after["name"], f"地址和参数「{before.get('display') or before['name']}」重叠")
+        if invalid:
+            return {"ok": False, "invalid": invalid,
+                    "results": {name: {"ok": False, "sent": False, "error": invalid.get(name, "有别的参数不合法，一条都没有写")}
+                                for name in names}, "frames": [], "values": {}}
+
+        # 地址连续的并成一帧
+        frames: list[tuple[list[dict], list[int]]] = []
+        for param, data in encoded:
+            regs = len(data) // 2
+            if frames:
+                last_params, last_data = frames[-1]
+                # 上一帧的末地址 = 这一帧的起始地址 + 它写进去的寄存器数（每条参数的字节数都是偶数）
+                last_end = parse_address(last_params[0]["address"]) + len(last_data) // 2
+                if parse_address(param["address"]) == last_end and len(last_data) // 2 + regs <= MAX_WRITE_REGS:
+                    frames[-1] = (last_params + [param], last_data + data)
+                    continue
+            frames.append(([param], data))
+
+        results = {name: {"ok": False, "sent": False, "error": ""} for name in names}
+        log: list[dict] = []
+        stopped = False
+        values: dict = {}
+        with _IO_LOCK:
+            for params, data in frames:
+                address = params[0]["address"]
+                if len(data) == 2:
+                    frame = build_write_frame(self.slave_id, address, (data[0] << 8) | data[1])
+                else:
+                    frame = build_write_multiple_frame(self.slave_id, address, data)
+                outcome = self._send_write(frame)
+                log.append({"names": [p["name"] for p in params], "request": " ".join(f"{b:02X}" for b in frame),
+                            "response": " ".join(f"{b:02X}" for b in outcome.get("response", [])),
+                            "error": "" if outcome["ok"] else outcome["error"]})
+                for p in params:
+                    results[p["name"]] = {"ok": outcome["ok"], "sent": True, "error": "" if outcome["ok"] else outcome["error"]}
+                if not outcome["ok"]:
+                    stopped = True
+                    break
+            written = [param for param, _ in writes if results[param["name"]]["ok"]]
+            if read_back and written:
+                # 写成了的那些马上读回来（还在同一段里：最后一条写和读回之间采样线程插不进来）
+                values = self.read_params_batch(written)
+        for item in results.values():
+            if not item["sent"]:
+                item["error"] = "前面的一条写入失败，这一条没有写"
+        return {"ok": not stopped, "results": results, "frames": log, "values": values}

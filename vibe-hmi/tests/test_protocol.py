@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 
 from fake_bus import FakeBus
+from src.protocol import modbus_protocol as mp
 from src.protocol.modbus_protocol import (
     crc16,
     append_crc,
@@ -28,6 +29,10 @@ from src.protocol.modbus_protocol import (
     verify_crc,
     simulate_read_response,
     parse_read_response,
+    encode_write_data,
+    write_gap_seconds,
+    WRITE_GAP_MIN_S,
+    MAX_WRITE_REGS,
     ModbusProtocol,
     build_gw_write_addr_frame,
     build_gw_write_baud_frame,
@@ -370,6 +375,156 @@ class TestWriteParam:
         assert result["p100"]["value"] == 100 and result["p298"]["value"] == 298 and result["p398"]["value"] == 398
         assert [(frame[2] << 8) | frame[3] for frame in bus.received] == [100, 226, 352]
         assert [(frame[4] << 8) | frame[5] for frame in bus.received] == [125, 125, 47]
+
+
+class TestWordOrder:
+    """字序（2026-12-25 加的：有的设备把 32 位数低字在前存。用户当时报的 uint32 写 1000 显示 196608，后来查清是从机代码的错）。
+    参数的 word_order 是 "low" 时两个寄存器里低字在前；读和写都按它来，两头互逆"""
+
+    def test_low_word_first_round_trips_for_every_wide_type(self):
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        # 小数位只对整数类型有放大作用：float32 按它保留读回来的小数
+        cases = (("uint32", 1000, [0x03E8, 0x0000], 0), ("int32", -2, [0xFFFE, 0xFFFF], 0),
+                 ("float32", -1.5, [0x0000, 0xBFC0], 2))
+        for kind, value, registers, decimals in cases:
+            param = _param(type=kind, word_order="low", decimals=decimals)
+            assert protocol.write_param(param, value)["ok"] is True
+            # 设备里存的是低字在前
+            assert [bus.registers[100], bus.registers[101]] == registers, kind
+            assert protocol.read_param(param)["value"] == value
+
+    def test_no_word_order_means_high_word_first(self):
+        """没写字序的参数（老的参数都是）按高字在前：寄存器 [3, 0] 读成 196608；写了 low 的读成 3。
+        16 位的、字节串的不看字序"""
+        bus = FakeBus({100: 3, 101: 0})
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        assert protocol.read_param(_param(type="uint32"))["value"] == 196608
+        assert protocol.read_param(_param(type="uint32", word_order="high"))["value"] == 196608
+        assert protocol.read_param(_param(type="uint32", word_order="low"))["value"] == 3
+        assert protocol.read_param(_param(type="uint16", word_order="low"))["value"] == 3
+        assert protocol.read_param(_param(type="bytes", len=4, word_order="low"))["value"] == "00 03 00 00"
+        assert encode_write_data(_param(type="uint32", word_order="low"), 1000) == [0x03, 0xE8, 0x00, 0x00]
+        assert encode_write_data(_param(type="uint32"), 1000) == [0x00, 0x00, 0x03, 0xE8]
+        # 模拟模式（没接设备）也按字序存：低字在前的参数读回来还是 1000
+        low = _param(type="uint32", word_order="low", min=1000, max=1000)
+        simulated = simulate_read_response(build_read_frame(1, "100", 2), low)["resp"]
+        assert parse_read_response(simulated, low)["eng_value"] == 1000
+
+    def test_batch_read_honours_the_word_order(self):
+        bus = FakeBus({100: 5, 101: 0x03E8, 102: 0x0000})
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        result = protocol.read_params_batch([_param(name="count", address="100"),
+                                             _param(name="time", type="uint32", address="101", word_order="low")])
+        assert result["count"]["value"] == 5 and result["time"]["value"] == 1000
+
+
+class TestWriteParamsMany:
+    """写入全部（2026-12-25 用户提的）：地址严格连续的并成一帧、不连续的拆开；一条不合法一条都不发；一帧失败就停"""
+
+    def test_consecutive_addresses_share_a_frame_and_gaps_split_them(self):
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        outcome = protocol.write_params_many([
+            (_param(name="time", type="uint32", address="3702"), 1000),
+            (_param(name="count", address="3700"), 3),
+            (_param(name="rate", address="3704"), 7),
+            (_param(name="lone", address="9000"), 1),
+        ])
+        assert outcome["ok"] is True and all(item["ok"] and item["sent"] for item in outcome["results"].values())
+        # 3700 单独一帧（只有一个寄存器，和单条写入一样走功能码 06）；3702～3704 连着，一帧功能码 16；9000 又是单独的 06
+        assert [(frame[1], (frame[2] << 8) | frame[3]) for frame in bus.writes] == [(0x06, 3700), (0x10, 3702), (0x06, 9000)]
+        assert (bus.writes[1][4] << 8) | bus.writes[1][5] == 3 and bus.writes[1][6] == 6
+        assert bus.registers == {3700: 3, 3702: 0x0000, 3703: 1000, 3704: 7, 9000: 1}
+        assert [entry["names"] for entry in outcome["frames"]] == [["count"], ["time", "rate"], ["lone"]]
+
+    def test_long_runs_are_capped_at_121_registers(self):
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        outcome = protocol.write_params_many([(_param(name=f"p{n}", address=str(n)), n) for n in range(130)])
+        assert outcome["ok"] is True and len(outcome["results"]) == 130
+        assert [(frame[4] << 8) | frame[5] for frame in bus.writes] == [MAX_WRITE_REGS, 130 - MAX_WRITE_REGS]
+        assert bus.registers[129] == 129
+
+    def test_one_bad_value_or_overlapping_addresses_means_nothing_is_sent(self):
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        outcome = protocol.write_params_many([
+            (_param(name="time", type="uint32", address="100"), 1000),
+            (_param(name="other", address="101"), 1),
+            (_param(name="bad", address="200"), "abc"),
+        ])
+        assert outcome["ok"] is False and bus.received == []
+        assert outcome["invalid"] == {"other": "地址和参数「time」重叠", "bad": "要写的值得是数字"}
+        assert all(not item["sent"] for item in outcome["results"].values())
+        assert outcome["results"]["time"]["error"] == "有别的参数不合法，一条都没有写"
+
+    def test_a_failed_frame_stops_the_rest(self):
+        bus = FakeBus(refuse={200})
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        outcome = protocol.write_params_many([(_param(name="a", address="100"), 5), (_param(name="b", address="200"), 6),
+                                              (_param(name="c", address="300"), 7)], read_back=True)
+        assert outcome["ok"] is False and len(bus.writes) == 2
+        assert outcome["results"] == {"a": {"ok": True, "sent": True, "error": ""},
+                                      "b": {"ok": False, "sent": True, "error": "设备拒绝了这次写入（Modbus 异常 04：设备故障）"},
+                                      "c": {"ok": False, "sent": False, "error": "前面的一条写入失败，这一条没有写"}}
+        # 写成了的那一条读回来了；被拒的那一帧的回包留在流水里
+        assert outcome["values"]["a"]["value"] == 5 and list(outcome["values"]) == ["a"]
+        assert len(outcome["frames"]) == 2 and outcome["frames"][1]["names"] == ["b"] and outcome["frames"][1]["response"]
+        assert "串口未连接" in ModbusProtocol(slave_id=1, connection_state="closed").write_params_many(
+            [(_param(), 1)])["results"]["p"]["error"]
+
+    def test_a_device_that_echoes_the_whole_request_is_accepted(self):
+        bus = FakeBus(echo=True)
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        assert protocol.write_params_many([(_param(name="a", address="100"), 5), (_param(name="b", address="101"), 6)])["ok"] is True
+        assert bus.registers == {100: 5, 101: 6}
+
+
+class TestWriteGap:
+    """写入报文之间的间隔（2026-12-25 用户定的）：上一条（请求加回包）在总线上传完的时间 × 2，最少 30 毫秒"""
+
+    def test_gap_follows_baud_rate_and_frame_length(self):
+        assert write_gap_seconds(13, 8, 9600, 10) == pytest.approx(2 * 21 * 10 / 9600)  # 约 44 毫秒
+        assert write_gap_seconds(13, 8, 115200, 10) == WRITE_GAP_MIN_S
+        assert write_gap_seconds(209, 8, 9600, 10) == pytest.approx(2 * 217 * 10 / 9600)  # 写 100 个寄存器，约 450 毫秒
+        assert write_gap_seconds(13, 8, 0, 10) == WRITE_GAP_MIN_S and write_gap_seconds(13, 8, 9600, 0) == WRITE_GAP_MIN_S
+
+    def test_the_frame_after_a_write_waits(self, monkeypatch):
+        slept = []
+        monkeypatch.setattr(mp.time, "sleep", slept.append)
+        bus = FakeBus()
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        protocol.write_params_many([(_param(name="a", address="100"), 1), (_param(name="b", address="200"), 2)])
+        # 第一条是功能码 06（请求、回包都是 8 个字节），9600 的线上传完 160 位：等它的 2 倍
+        assert len(slept) == 1 and slept[0] == pytest.approx(2 * 16 * 10 / 9600, abs=0.004)
+        slept.clear()
+        # 单条写入 + 读回（换一个新的协议实例）：读回那一帧也等；之后只读不写的连发不等
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        protocol.write_param_then_read(_param(name="a", address="100"), 3)
+        assert len(slept) == 1 and slept[0] == pytest.approx(2 * 16 * 10 / 9600, abs=0.004)
+        protocol.read_params_batch([_param(name="a", address="100"), _param(name="b", address="101")])
+        assert len(slept) == 1
+
+    def test_slow_lines_wait_longer(self, monkeypatch):
+        slept = []
+        monkeypatch.setattr(mp.time, "sleep", slept.append)
+        bus = FakeBus()
+        bus.baudrate = 1200
+        protocol = ModbusProtocol(slave_id=1)
+        protocol.set_serial_transport(bus)
+        protocol.write_params_many([(_param(name="a", address="100"), 1), (_param(name="b", address="200"), 2)])
+        assert slept[0] == pytest.approx(2 * 16 * 10 / 1200, abs=0.004)  # 约 267 毫秒
 
 
 class TestGwWriteSubIds:

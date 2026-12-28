@@ -77,6 +77,8 @@ export interface ParamDef {
   desc: string
   /** 长度（字节）：只有 type 是 bytes 的参数有——读、写按它折算寄存器数（2026-12-21 加的） */
   len?: number
+  /** 字序：只有 uint32 / int32 / float32 的参数有——"low" 是低字在前（有的设备这样存 32 位数）；没写这个键的是高字在前（2026-12-25 加的） */
+  word_order?: 'high' | 'low'
   /** 关联组号：和别的设备上的参数是"同一条定义"（在任何一台设备上改了，关联着的设备一起变）。没关联的没有这个字段 */
   link?: string
   /** 还和哪些设备关联着（设备名）；没关联是空列表。后台返回时带上，不存盘 */
@@ -494,6 +496,17 @@ export interface DevRwReadResult {
   values: Record<string, DevRwValue>
 }
 
+/** 设备读写页"写入全部"的结果（2026-12-25）。results 是每条参数写成了没（sent 是假：前面的一条失败，这条没有写）；
+ *  values 是写成了的那些顺手读回来的值。有一条不能写（只读的、值不合法的）时一条都不发：ok 是 false，原因在 errors（参数名 → 原因） */
+export interface DevRwWriteAllResult {
+  ok: boolean
+  errors?: Record<string, string>
+  results: Record<string, { ok: boolean; sent: boolean; error: string }>
+  values: Record<string, DevRwValue>
+  /** 读回的时刻（Unix 毫秒）；一条都没写时不带 */
+  at?: number
+}
+
 /** 设备寄存器页里的一条寄存器（本机存着的清单；字段同 RegmgrRegister） */
 export type DevRegsRegister = RegmgrRegister
 
@@ -794,6 +807,9 @@ export const api = {
     /** 写一个参数：开关传 true / false（写 1 / 0），别的传写入框里的文字。写入不确认，结果直接返回 */
     write: (deviceId: string, name: string, value: boolean | string) =>
       call<WriteResult>('devrw.write', { device_id: deviceId, name, value }),
+    /** "写入全部"：几条参数一起写（地址挨着的并成一帧，一帧失败就停），写成了的读回来。要发不少帧，放在任务里做（tag 是 devrw.write_all） */
+    writeAll: (deviceId: string, items: { name: string; value: string }[]) =>
+      runJob<DevRwWriteAllResult>('devrw.write_all', { device_id: deviceId, items }),
     /** 记下这台设备上卡片的排列（拖完就存） */
     layoutSave: async (deviceId: string, names: string[]) =>
       (await call<{ layout: string[]; custom: boolean }>('devrw.layout_save', { device_id: deviceId, names })).layout,

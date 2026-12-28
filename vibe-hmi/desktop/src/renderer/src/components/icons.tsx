@@ -50,6 +50,7 @@ import {
   Trash2 as Trash2Icon,
   TriangleAlert as TriangleAlertIcon,
   Unplug as UnplugIcon,
+  Upload as UploadIcon,
   X as XIcon,
   Zap as ZapIcon
 } from 'lucide-react'
@@ -123,6 +124,7 @@ export const Trash2 = at16(Trash2Icon)
 export const ArrowUp = at16(ArrowUpIcon)
 export const ArrowDown = at16(ArrowDownIcon)
 export const Download = at16(DownloadIcon)
+export const Upload = at16(UploadIcon)
 export const Play = at16(PlayIcon)
 export const Pause = at16(PauseIcon)
 export const Refresh = at16(RotateCwIcon)

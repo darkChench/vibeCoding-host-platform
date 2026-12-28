@@ -4,8 +4,8 @@ import { api } from '../api'
 import type { DevRwList, DevRwValue, ParamDef } from '../api'
 import { DeviceSelect } from '../components/DeviceSelect'
 import { EmptyHint, PageHeader, StatusTag } from '../components/ui'
-import { Check, Download, GripVertical, Inbox, Info, Plus, Refresh, TriangleAlert } from '../components/icons'
-import { COLUMNS, moveTo, slotAt, slotCount } from '../lib/devrwLayout'
+import { Check, Download, GripVertical, Inbox, Info, Plus, Refresh, TriangleAlert, Upload } from '../components/icons'
+import { MIN_COLUMNS, columnCount, moveTo, slotAt, slotCount } from '../lib/devrwLayout'
 import { valueText } from '../lib/format'
 import { errorText, on } from '../lib/hmi'
 import { useFeedback } from '../lib/feedback'
@@ -16,7 +16,8 @@ import { serialState } from '../state/serial'
 import type { PageId } from './registry'
 
 /**
- * 设备读写页（2026-12-22 用户提的）：一条参数一张卡片，一行三张；开关和读写都在这里，卡片能拖着排。
+ * 设备读写页（2026-12-22 用户提的）：一条参数一张卡片，开关和读写都在这里，卡片能拖着排。
+ * 一行几张跟着网格的宽度走（lib/devrwLayout.ts 的 columnCount：至少三张，窗口越宽一行越多；2026-12-25 用户定的）。
  *
  * 和「设备寄存器」的区别：那一页是一个型号的全部寄存器，这一页只有用户在参数配置里"关联到设备读写"选了"是"的几条。
  * "按钮展示"选了"是"的画成开关（和状态策略页"启用离线判定"同一种），能写的配置参数是"当前值 + 写入框 + 写入"，
@@ -24,10 +25,13 @@ import type { PageId } from './registry'
  *
  * 内容的档次：
  *   一级  卡头的"读取全部"——这一页唯一的主操作
- *   二级  卡头的"编辑布局"、排版时的"恢复默认排列""完成"
+ *   二级  卡头的"编辑布局""写入全部"、排版时的"恢复默认排列""完成"
  *   三级  每张卡片上的开关、"写入"，写入结果的标签
  * 写入不弹框、不确认（沿用国网页的规矩），结果写在卡片上：开关正在写入时变淡、写"写入中…"，被拒绝就弹回原位、一行红字；
- * 写入框写成功后当前值换成读回来的新值、旁边绿色的"已写入"，被拒绝时卡片下面多一行红字。
+ * 写入框写成功后当前值换成读回来的新值、旁边绿色的"已写入"，写入框里的内容留着不清空（2026-12-25 用户定的），
+ * 被拒绝时卡片下面多一行红字。
+ * "写入全部（N）"：所有填了内容的写入框一起写（开关卡片不参与）。地址挨着的并成一帧、一帧失败就停（后台 devrw.write_all）；
+ * 有一条不能写（只读的、值不合法的）就一条都不发，原因写在各自的卡片上，轻提示说是哪几张。
  *
  * 拖动排版（用户在设计稿里定的）：点"编辑布局"进入——卡片描主色的边、右上角出现把手，开关和"写入"暂停，空着的格子画出来。
  * 按住一张卡片拖：原位留一个浅底的空位、鼠标指到的那一格描主色的边、卡片浮在上面跟着鼠标；松手拖到空位就放进去，
@@ -76,6 +80,8 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const [reading, setReading] = useState(false)
   /** 正在写入的那一条（参数名） */
   const [writing, setWriting] = useState<string | null>(null)
+  /** "写入全部"进行中 */
+  const [writingAll, setWritingAll] = useState(false)
   const [notes, setNotes] = useState<Record<string, WriteNote>>({})
   /** 写入框里的内容（参数名 → 文字） */
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -84,6 +90,8 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const [order, setOrder] = useState<string[]>([])
   const [drag, setDrag] = useState<Drag | null>(null)
   const gridRef = useRef<HTMLDivElement>(null)
+  /** 一行几张：跟着网格的宽度走 */
+  const [columns, setColumns] = useState(MIN_COLUMNS)
 
   // 换设备：清掉上一台的读数、结果、排版态，读这一台的参数和排列
   useEffect(() => {
@@ -122,13 +130,33 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const byName = useMemo(() => new Map((list?.params ?? []).map((param) => [param.name, param])), [list])
   // 次序里可能有不在这页上的名字了（参数改名、取消了关联）：排的时候跳过
   const tiles = order.map((name) => byName.get(name)).filter((param): param is ParamDef => param !== undefined)
-  const slots = slotCount(tiles.length)
+  const slots = slotCount(tiles.length, columns)
   const counts = {
     switches: tiles.filter((param) => param.button === '是').length,
     writable: tiles.filter((param) => param.button !== '是' && param.access !== '只读').length,
     readonly: tiles.filter((param) => param.access === '只读').length,
   }
+  /** "写入全部"要写的几条：填了内容的写入框（开关卡片不参与，用户 2026-12-25 定的） */
+  const writeAllItems = tiles
+    .filter((param) => param.button !== '是' && param.access !== '只读')
+    .map((param) => ({ param, value: (drafts[param.name] ?? '').trim() }))
+    .filter((item) => item.value !== '')
+  const writeAllNames = new Set(writeAllItems.map((item) => item.param.name))
+  /** 参数在提示里的叫法：显示名，没有就参数名 */
+  const labelOf = (name: string): string => byName.get(name)?.display || byName.get(name)?.name || name
   const readClock = clockOf(readAt)
+
+  // 网格有多宽，一行就放几张（至少三张）：网格出现、变宽变窄时重算（卡片换行，次序不变）
+  const hasGrid = list !== null && tiles.length > 0
+  useEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    const measure = (): void => setColumns(columnCount(grid.clientWidth, TILE_GAP))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(grid)
+    return () => observer.disconnect()
+  }, [hasGrid])
 
   async function changeDevice(next: string | undefined): Promise<void> {
     if (!next) return
@@ -157,7 +185,7 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     }
   }
 
-  /** 写一个参数：开关传 true / false（写 1 / 0），读写卡片传写入框里的文字。结果写在卡片上，不弹框 */
+  /** 写一个参数：开关传 true / false（写 1 / 0），读写卡片传写入框里的文字。结果写在卡片上，不弹框；写入框里的内容留着 */
   async function write(param: ParamDef, value: boolean | string): Promise<void> {
     if (!deviceId) return
     setWriting(param.name)
@@ -168,7 +196,6 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         if (result.value !== null) setValues((prev) => ({ ...prev, [param.name]: { ok: true, value: result.value, error: '' } }))
         const text = result.value === null ? `已写入，但读回来失败：${result.read_error}` : '已写入'
         setNotes((prev) => ({ ...prev, [param.name]: { tone: result.value === null ? 'danger' : 'ok', text } }))
-        setDrafts((prev) => ({ ...prev, [param.name]: '' }))
       } else {
         setNotes((prev) => ({ ...prev, [param.name]: { tone: 'danger', text: result.error } }))
       }
@@ -176,6 +203,51 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
       setNotes((prev) => ({ ...prev, [param.name]: { tone: 'danger', text: errorText(error) } }))
     } finally {
       setWriting(null)
+    }
+  }
+
+  /** "写入全部"：所有填了内容的写入框一起写（地址挨着的并成一帧，一帧失败就停）。结果逐张写在卡片上，写入框不清空 */
+  async function writeAll(): Promise<void> {
+    if (!deviceId || !writeAllItems.length) return
+    setWritingAll(true)
+    try {
+      const result = await api.devrw.writeAll(deviceId, writeAllItems.map((item) => ({ name: item.param.name, value: item.value })))
+      const refused = Object.keys(result.errors ?? {})
+      if (refused.length) {
+        // 有一条不能写：一条都没有发。原因写在各自的卡片上，再说一声是哪几张
+        setNotes(Object.fromEntries(refused.map((name) => [name, { tone: 'danger' as const, text: result.errors?.[name] ?? '' }])))
+        message.warning(`${refused.map(labelOf).join('、')} 不能写：一条都没有写，原因写在卡片上`)
+        return
+      }
+      const next: Record<string, WriteNote> = {}
+      for (const [name, item] of Object.entries(result.results)) {
+        const read = result.values[name]
+        next[name] = !item.ok
+          ? { tone: 'danger', text: item.error }
+          : read && !read.ok
+            ? { tone: 'danger', text: `已写入，但读回来失败：${read.error}` }
+            : { tone: 'ok', text: '已写入' }
+      }
+      setNotes(next)
+      // 读回来的值只换读成了的（读失败的卡片值不动，原因写在标签上）
+      const read = Object.entries(result.values).filter(([, info]) => info.ok)
+      if (read.length) {
+        setValues((prev) => ({ ...prev, ...Object.fromEntries(read) }))
+        setReadAt(result.at ?? null)
+      }
+      const failing = Object.entries(result.results).filter(([, item]) => !item.ok)
+      if (failing.length) {
+        // 一帧失败就停：说一声是哪一张、为什么；没轮到的那些在卡片上写着"没有写"
+        const [name, item] = failing[0]
+        const unsent = failing.filter(([, one]) => !one.sent).length - (item.sent ? 0 : 1)
+        message.error(`「${labelOf(name)}」没有写进去：${item.error}${unsent ? `；后面的 ${unsent} 条没有写` : ''}`)
+      } else {
+        message.success(`已写入 ${Object.keys(result.results).length} 条`)
+      }
+    } catch (error) {
+      message.error(`写入全部失败：${errorText(error)}`)
+    } finally {
+      setWritingAll(false)
     }
   }
 
@@ -206,7 +278,8 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
       { left: grid.left, top: grid.top },
       { width: drag.width, height: drag.height },
       TILE_GAP,
-      slots
+      slots,
+      columns
     )
     setDrag({ ...drag, to, x: event.clientX, y: event.clientY })
   }
@@ -278,7 +351,7 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           ref={gridRef}
           className={`rw-grid${editing ? ' is-editing' : ''}`}
           data-testid="devrw-grid"
-          style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`, gap: TILE_GAP }}
+          style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: TILE_GAP }}
         >
           {tiles.map((param, index) => (
             <Tile
@@ -291,6 +364,8 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
               note={notes[param.name]}
               draft={drafts[param.name] ?? ''}
               writing={writing === param.name}
+              batch={writingAll && writeAllNames.has(param.name)}
+              locked={writingAll && !writeAllNames.has(param.name)}
               dim={!connected}
               editing={editing}
               dragged={drag?.from === index}
@@ -392,11 +467,22 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                 size="small"
                 type="primary"
                 icon={<Download />}
-                disabled={!connected || !tiles.length}
+                disabled={!connected || !tiles.length || writingAll}
                 loading={reading}
                 onClick={() => void readAll()}
               >
                 读取全部
+              </Button>
+              {/* "写入全部"：所有填了内容的写入框一起写。括号里是填了内容的张数，一张都没填时是灰的 */}
+              <Button
+                size="small"
+                icon={<Upload />}
+                data-testid="devrw-write-all"
+                disabled={!connected || writing !== null || writeAllItems.length === 0}
+                loading={writingAll}
+                onClick={() => void writeAll()}
+              >
+                写入全部{writeAllItems.length > 0 ? `（${writeAllItems.length}）` : ''}
               </Button>
             </Space>
           )
@@ -410,7 +496,8 @@ export function DevRwPage({ onOpen }: { onOpen: (page: PageId) => void }) {
 
 /**
  * 一张卡片。三种样子按参数来：开关型（"按钮展示"是"是"）、可写的、只读的。
- * dim：这时不能操作（串口没连上、正在排版）——值是 --，开关和"写入"是灰的
+ * dim：这时不能操作（串口没连上、正在排版）——值是 --，开关和"写入"是灰的；
+ * batch：这一张在"写入全部"里（变淡）；locked：别的卡片正在"写入全部"，这一张先不能操作
  */
 function Tile({
   param,
@@ -421,6 +508,8 @@ function Tile({
   note,
   draft,
   writing,
+  batch = false,
+  locked = false,
   dim,
   editing = false,
   dragged = false,
@@ -443,6 +532,10 @@ function Tile({
   note?: WriteNote
   draft?: string
   writing: boolean
+  /** "写入全部"要写的一张：写的那段时间变淡 */
+  batch?: boolean
+  /** 别的卡片正在"写入全部"：这一张先不能操作 */
+  locked?: boolean
   dim: boolean
   editing?: boolean
   dragged?: boolean
@@ -466,6 +559,8 @@ function Tile({
   const shown = dim || unread ? '--' : failed ? value.error || '读取失败' : valueText(value.value, param.decimals, param.unit)
   const muted = dim || unread || failed
   const clock = clockOf(at)
+  // 现在不能操作：串口没连上、正在排版、这一张在"写入全部"里、或者别的卡片正在"写入全部"
+  const held = dim || editing || batch || locked
   const reason = note?.tone === 'danger' ? note.text : ''
   const reasonLine = reason ? (
     <div className="flex items-center gap-1 text-xs leading-[18px] text-danger" title={reason} data-testid="rw-reason">
@@ -497,7 +592,7 @@ function Tile({
           checked={on}
           loading={writing}
           // 还没读取时不知道它现在是开是关：先"读取全部"，别盲拨
-          disabled={dim || unread || editing}
+          disabled={held || unread}
           onChange={(checked) => onSwitch?.(checked)}
         />
       </div>
@@ -538,11 +633,11 @@ function Tile({
             placeholder={param.type === 'bytes' ? 'HEX，如 C1C40820' : '写入值'}
             aria-label={`写入 ${label}`}
             value={draft}
-            disabled={dim || editing}
+            disabled={held}
             onChange={(event) => onDraft?.(event.target.value)}
-            onPressEnter={() => draft && !dim && !editing && onWrite?.()}
+            onPressEnter={() => draft && !held && onWrite?.()}
           />
-          <Button size="small" disabled={dim || editing || !draft} loading={writing} onClick={() => onWrite?.()}>
+          <Button size="small" disabled={held || !draft} loading={writing} onClick={() => onWrite?.()}>
             写入
           </Button>
         </div>
@@ -552,7 +647,7 @@ function Tile({
 
   return (
     <div
-      className={`rw-tile${editing && !floating ? ' is-editing' : ''}${dragged ? ' is-dragged' : ''}${target ? ' is-target' : ''}${floating ? ' is-floating' : ''}${writing ? ' is-writing' : ''}`}
+      className={`rw-tile${editing && !floating ? ' is-editing' : ''}${dragged ? ' is-dragged' : ''}${target ? ' is-target' : ''}${floating ? ' is-floating' : ''}${writing || batch ? ' is-writing' : ''}`}
       data-param={param.name}
       data-index={index}
       data-testid={floating ? 'rw-floating' : 'rw-tile'}

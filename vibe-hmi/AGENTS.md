@@ -80,7 +80,18 @@ node design/antd-tokens.mjs && python design/check_tokens.py
   `device.set_model`）；**参数定义多了两个是 / 否的字段** `button`（按钮展示）、`devrw`（关联到设备读写）：`store.validate_param`
   管——当开关的参数不能是只读的、不能是 bytes，而且必须关联到设备读写；旧界面存的参数没有这两个键，读出来按"否"。
 - 参数的 int16 / int32 类型按**有符号**读（`modbus_protocol.parse_read_response`，2026-12-22 修的：原来 -5 读成 65531）；
-  写入 32 位类型和 bytes 走功能码 16（`encode_write_data`），`write_param` 对功能码 16 认"回包的前 6 个字节 == 请求帧的"。
+  写入 32 位类型和 bytes 走功能码 16（`encode_write_data`）；发一帧写请求、校验回包在 `_send_write`（写一个、写入全部共用）。
+- **32 位类型的字序**（2026-12-25 加的：有的设备把 32 位数低字在前存；起因是用户报的 uint32 写 1000 读成 196608，后来查清是用户
+  从机代码的错，设置留着）：参数定义可以带 `word_order`，只有 `"low"`（低字在前）才存，没存的一律高字在前；`store.validate_param`
+  只对 int32 / uint32 / float32 放行 high / low。读、写都在 `modbus_protocol._order_words` 里按它换（`parse_read_response`、
+  `encode_write_data`、模拟应答都过这一处）。
+- **批量写**（`ModbusProtocol.write_params_many`；后台方法 `devrw.write_all` 是任务，tag `devrw.write_all`）：先逐条编码，
+  有一条不合法或地址重叠就一条都不发；按地址排序，严格连续的并成一帧（功能码 16，最多 121 个寄存器），只有一个寄存器
+  又没挨着的走功能码 06；**一帧失败就停**，后面的标成没有写。整段拿着 `_IO_LOCK`（可重入，采样线程插不进来）。写入报文
+  之间的间隔 `write_gap_seconds` = 上一条（请求 + 回包）在总线上传完的时间 × 2，最少 30 毫秒（波特率、每个字节的位数取自
+  `SerialManager.line_timing`）；写完接着的读回也等，只读的连发不等。
+- `serial_manager.transact` **先清接收缓冲、再发请求**（2026-12-25 改的：原来发完才清，设备回得快时回包开头被清掉）；
+  功能码 16 的回包：前 8 个字节 CRC 对就是标准回包，否则头 6 个字节和请求相同就等到和请求一样长（整帧回显的设备）。
 - 新界面的页面注册表 `desktop/src/renderer/src/pages/registry.ts` 和旧界面的 `src/page_registry.py` **必须一致**（加页面两边一起加；
   2026-12-22 的三个新页面在旧界面里是占位）。
 - 参数定义里**单位可以不填**（2026-12-20 用户提的）：`store.validate_param` 不再拦，`api.py` 的 `_clean_param` 把空的写成 `"-"`；

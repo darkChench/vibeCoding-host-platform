@@ -29,12 +29,17 @@ test('运行时长：时、分、秒各两位；满一天前面加天数', () =>
   assert.equal(formatUptime(-5), '00:00:00')
 })
 
-test('读数：数值按小数位、后面跟单位（单位是 "-" 或空的不跟）；文字原样给；没读到是 --', () => {
+test('读数：数值按小数位、后面跟单位（单位是 "-"、"无" 或空的不跟）；文字原样给；没读到是 --', () => {
   assert.equal(valueText(1.5, 2, 'MPa'), '1.50 MPa')
   assert.equal(valueText(12, 0, '-'), '12')
   assert.equal(valueText(12, 0, ''), '12')
   assert.equal(valueText(12, 0, null), '12')
   assert.equal(valueText(1000, 0, 'ms'), '1000 ms')
+  // 参数配置里"没填单位"的从寄存器管理系统带过来存成了"无"：读数后面不要写"无"（2026-12-25 用户提的）
+  assert.equal(valueText(3, 0, '无'), '3')
+  assert.equal(valueText(1000, 0, undefined), '1000')
+  // 单位是真的叫"无"的情况不存在；大小写、带空格的不算
+  assert.equal(valueText(3, 0, ' 无'), '3  无')
   // 字节串的值是后台给的一段文字
   assert.equal(valueText('C1 C4 08 20', 0, ''), 'C1 C4 08 20')
   // 设备给的 NaN 这些后台写成了文字，照实显示

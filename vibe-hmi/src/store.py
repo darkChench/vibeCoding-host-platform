@@ -408,6 +408,10 @@ class Store:
 
         # 单位可以不填（2026-12-20 用户提的：没有单位的参数不强制填 "-"）；存的时候空的写成 "-"（api.py 的 _clean_param）
 
+        # 字序（2026-12-25 用户提的）：只对占两个寄存器的数值类型有意义，存的时候没给按"高字在前"（api.py 的 _clean_param）
+        if data.get("type") in ("uint32", "int32", "float32") and data.get("word_order") not in (None, "", "high", "low"):
+            errors["word_order"] = "字序必须是 高字在前 / 低字在前"
+
         try:
             decimals = int(data.get("decimals", 0))
             if decimals < 0:
