@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Git 冲突合并报告 - 2026-12-30</title>
+<style>
+  body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; margin: 0; background: #f5f7fa; color: #2d3748; }
+  .container { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 22px; border-bottom: 3px solid #4299e1; padding-bottom: 8px; }
+  h2 { font-size: 17px; margin-top: 28px; color: #2b6cb0; }
+  .card { background: #fff; border-radius: 8px; padding: 16px 20px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: 13px; font-weight: 600; }
+  .badge.ok { background: #c6f6d5; color: #22543d; }
+  .badge.none { background: #e2e8f0; color: #4a5568; }
+  .badge.info { background: #bee3f8; color: #2a4365; }
+  .badge.warn { background: #feebc8; color: #7b341e; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
+  th, td { border: 1px solid #e2e8f0; padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #edf2f7; }
+  code { background: #edf2f7; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .meta { color: #718096; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Git 冲突合并报告</h1>
+  <p class="meta">生成时间：2026-12-30 08:43（本地时间） · 仓库：vibeCoding-host-platform · 分支：main</p>
+
+  <div class="card">
+    <h2 style="margin-top:0">总体结果</h2>
+    <p><span class="badge ok">推送成功</span> <span class="badge none">云端无更新 · 无冲突</span></p>
+    <ul>
+      <li>本地有<b>已完成的修改</b>（35 个文件：31 个修改、4 个新增），已提交为 <code>409ec63</code>，<b>GitHub 和 Gitee 都推送成功</b>。</li>
+      <li>云端 GitHub（origin）和 Gitee <b>都没有新提交</b>（两边 main 都停在 <code>f68ed3c</code>，和本地提交前的 HEAD 一致），<b>无需拉取，没有冲突</b>。</li>
+      <li>决策记录的提交状态已回填为 <code>e03bc35</code>，同样推到了两边；本报告单独一条提交随后推送。</li>
+      <li>用户要求"有冲突才出报告"；这次没有冲突，照 2026-09-14 的做法仍留一份"无冲突"记录备查。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">一、本地修改检查</h2>
+    <table>
+      <tr><th>检查项</th><th>结果</th></tr>
+      <tr><td>工作区状态（提交前）</td><td><span class="badge info">35 个文件未提交</span> 31 个修改 + 4 个新增，没有其他未跟踪文件</td></tr>
+      <tr><td>是否"已完成"</td><td><span class="badge ok">是</span> 对应决策记录里 2026-12-29 的十条记录，每条都写明"做完、没提交"</td></tr>
+      <tr><td>仓库根 <code>make test</code>（含 Markdown lint）</td><td><span class="badge ok">通过</span></td></tr>
+      <tr><td>后台 <code>pytest tests/</code></td><td><span class="badge ok">588 通过</span>（Python 3.11.2，<code>.venv</code>）</td></tr>
+      <tr><td>界面 <code>npm run typecheck</code></td><td><span class="badge ok">通过</span>（node + web 两套）</td></tr>
+      <tr><td>界面 <code>npm test</code></td><td><span class="badge ok">101 通过</span></td></tr>
+      <tr><td>敏感内容</td><td><span class="badge ok">无</span> <code>vibe-hmi/config/</code>、<code>dist-electron/</code>、<code>.debug/</code> 均未进暂存区；改动里扫到的 token 都是设计令牌</td></tr>
+      <tr><td>功能提交</td><td><code>409ec63</code> feat: desktop - …（35 个文件，+1872 / -250 行，08:38）</td></tr>
+    </table>
+    <p><b>这次提交的内容（按目录）：</b></p>
+    <ul>
+      <li>界面渲染层 <code>vibe-hmi/desktop/src/renderer/src</code>（13 个文件）：设备寄存器页（char 读数显示文字、列宽能拖、写入框对齐 / 跟列宽走 / 和按钮同一行、"读取全部"只读选着的分类）、参数配置双击一行换成编辑、国网页 NaN 不标失败、总览在线数、深色主题改中性灰</li>
+      <li>界面其他（5 个文件）：<code>main/index.ts</code>、<code>shared/protocol.ts</code>、<code>test/</code> 下 3 个单元测试</li>
+      <li>后台 <code>vibe-hmi/src</code>（7 个文件）：新模块 <code>service/presence.py</code>（在线 / 离线按最后一次通讯时间判）、<code>api.py</code>（国网帧进串口终端和日志、presence 钩子）、<code>modbus_protocol.py</code>（字节串像文字的只显示文字）、<code>devregs.py</code>（char 按文字写）等</li>
+      <li>后台测试 <code>vibe-hmi/tests</code>（5 个文件）：新增 <code>test_presence.py</code></li>
+      <li>文档（5 个文件）：<code>memory-bank/</code> 决策记录和实施计划、<code>vibe-hmi/AGENTS.md</code>、桌面端 README、设计规范 DESIGN.md</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">二、云端拉取检查</h2>
+    <table>
+      <tr><th>远程</th><th>云端 main</th><th>本地领先 / 落后</th><th>结论</th></tr>
+      <tr><td>GitHub（origin）</td><td><code>f68ed3c</code>（12-28 12:02）</td><td>0 / 0</td><td><span class="badge none">无更新</span> 无需拉取</td></tr>
+      <tr><td>Gitee（gitee）</td><td><code>f68ed3c</code>（12-28 12:02）</td><td>0 / 0</td><td><span class="badge none">无更新</span> 无需拉取</td></tr>
+    </table>
+    <ul>
+      <li>提交前抓取了一次（<code>git fetch --all --prune</code>），推送前又抓了一次复核，两次结果一致：两边都没有新提交。</li>
+      <li>Gitee 上另有 <code>develop</code>、<code>master</code> 两个分支停在 <code>d55d553</code>（2026-07-24），和 <code>main</code> 无关，这次没有动。</li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">三、冲突分析</h2>
+    <table>
+      <tr><th>场景</th><th>状态</th><th>处理方式</th></tr>
+      <tr><td>本地 vs GitHub（origin）</td><td><span class="badge info">仅本地有新提交</span></td><td>直接推送（快进），<code>f68ed3c..409ec63</code>、<code>409ec63..e03bc35</code>，无三方合并</td></tr>
+      <tr><td>本地 vs Gitee</td><td><span class="badge info">仅本地有新提交</span></td><td>直接推送（快进），<code>f68ed3c..409ec63</code>、<code>409ec63..e03bc35</code>，无三方合并</td></tr>
+      <tr><td>GitHub vs Gitee</td><td><span class="badge none">两边一致</span></td><td>推送后都停在 <code>e03bc35</code>，和本地相同</td></tr>
+    </table>
+    <p class="meta">结论：本次同步不涉及任何双边改动，不存在需要人工裁决的冲突，没有执行合并。</p>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">四、推送与后续操作</h2>
+    <table>
+      <tr><th>提交</th><th>内容</th><th>GitHub</th><th>Gitee</th></tr>
+      <tr><td><code>409ec63</code></td><td>feat: desktop - 12-29 的全部代码、文档、十条决策记录</td><td><span class="badge ok">成功</span></td><td><span class="badge ok">成功</span></td></tr>
+      <tr><td><code>e03bc35</code></td><td>docs: decision-log - 十条记录的提交状态回填、README / 设计规范 / 实施计划跟着改、本轮同步记录</td><td><span class="badge ok">成功</span></td><td><span class="badge warn">首次连接被重置，重试成功</span></td></tr>
+      <tr><td>（本报告）</td><td>docs: merge - 添加 2026-12-30 同步报告（无冲突）</td><td colspan="2">随本提交一起推送到两边</td></tr>
+    </table>
+    <ul>
+      <li>推送 <code>e03bc35</code> 到 Gitee 时第一遍遇到 <code>OpenSSL SSL_connect: Connection was reset</code>（网络层瞬时故障，不是被拒绝），隔几秒重试一次即成功。</li>
+      <li>回填之后重新跑了仓库根 <code>make test</code>，通过后才推送。</li>
+      <li>合并方式：无合并。本地 main 由 <code>f68ed3c</code> 前进到 <code>e03bc35</code>（加本报告的一次提交），两边远程同步。</li>
+      <li>没有冲突文件，因此没有冲突块级的" ours / theirs "对照内容。</li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>
