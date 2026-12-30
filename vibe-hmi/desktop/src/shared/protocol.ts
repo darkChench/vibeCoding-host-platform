@@ -60,6 +60,11 @@ export interface BackendEvents {
   'poll.tick': { device_id: string; /** 这一轮读完的时刻（Unix 时间戳，毫秒） */ at: number; values: Record<string, ParamValue> }
   /** 轮询自己停了（例如串口断开） */
   'poll.stopped': { reason: string }
+  /**
+   * 某台设备在线 / 离线变了（2026-12-29 用户定的：按离线判定策略、每台设备最后一次有效通讯的时间判）。
+   * last_seen 是最后一次通讯的时刻（Unix 时间戳，毫秒；从没通讯过是 null），judged 是这台归不归策略管
+   */
+  'device.presence': { device_id: string; online: boolean; last_seen: number | null; judged: boolean }
   /** 后台启动后按保留天数自动清理了过期的采样和报警（真的删了东西才发） */
   'history.purged': { days: number; samples: number; alarms: number }
   /**

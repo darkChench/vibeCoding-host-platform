@@ -1,9 +1,11 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Button, Card, Checkbox, Input, Segmented, Select, Space } from 'antd'
 import { api } from '../api'
 import type { DevRegsRegister, DevRegsView, DevRwValue, RegmgrConfig } from '../api'
 import { DeviceSelect } from '../components/DeviceSelect'
 import { EmptyHint, PageHeader, StatusTag, type Tone } from '../components/ui'
+import { fitColumnWidths, type ColumnBox } from '../components/tableColumns'
+import { MIN_DRAG, ResizableTitle, useColumnSizes } from '../components/tableSettings'
 import {
   Check,
   ChevronDown,
@@ -17,6 +19,7 @@ import {
   Search,
   TriangleAlert,
 } from '../components/icons'
+import { charTextOf, hexOfText, isHexText, splitAscii } from '../lib/devregsText'
 import { valueText } from '../lib/format'
 import { errorText } from '../lib/hmi'
 import { useFeedback } from '../lib/feedback'
@@ -32,14 +35,25 @@ import { RegmgrConfigDialog } from './RegmgrConfigDialog'
  * 全部启用的寄存器，手动读、手动写，不采样、不记历史。和「设备读写」的区别：那一页只有用户在参数配置里挑出来的几条。
  *
  * 内容的档次：
- *   一级  卡头的"读取全部"——这一页唯一的主操作
+ *   一级  卡头的"读取全部"——这一页唯一的主操作。选了一级分类时只读这一类里的寄存器（2026-12-29 用户提的），
+ *         看"全部"时读整份清单
  *   二级  工具行的一级分类、搜索、"只看可写"、"刷新清单"；每个组头的"读取"
  *   三级  每行的"写入"、写入结果的标签
  * 清单按"一级 + 二级"分组（照第一次出现的次序，没标分类的"未分类"放最后；看"全部"时组头带着它所属的一级）：
  * 灰底的组头（名字、几条、这一组自己的"读取"）+ 寄存器行；表头固定，清单在卡里滚动。
+ * 清单的列宽能拖（2026-12-29 用户提的"列可以拖动自定义长度"）：表头每一格右边一条把手，拖过的宽度记在本机
+ * （和设备管理、参数配置两张表同一个地方），双击把手恢复；"中文名"（封顶 240）"当前值""写入值"三列分多出来的宽度，
+ * 拖过的列就是拖到的宽度。写入框跟着"写入值"这一列的宽度走（160 起、最宽 480）。
  * 读写分离：一行里"当前值（读）"只显示从设备读到的值（可写的寄存器是一块浅底的小块，点一下填进写入框），
- * 竖线后面"写入值（写）"才是要写的值 + "写入"；只读的寄存器右边写"只读"。写入不弹框、不确认（沿用国网页的规矩），
- * 结果标签放在写入框左边（位置一直留着，写入框不跳）；写入不改左边显示的值，要再看就读一次；失败时这一行多一行红字。
+ * 竖线后面"写入值（写）"才是要写的值 + "写入"；只读的寄存器右边写"只读"。写入框贴着格子左边、和"只读"对齐
+ * （2026-12-29 用户提的；结果标签原来在写入框左边，挪到"写入"按钮右边）。这一格不换行（同日用户提的"写入按钮和文本框
+ * 同一行，不要分两行"）：写入框和按钮绑成一组，列窄了是写入框让位置。写入不弹框、不确认
+ * （沿用国网页的规矩）；写入不改左边显示的值，要再看就读一次；失败时这一行多一行红字写原因。
+ * 字节串的读数：后台去掉末尾补的 0 之后全是可打印字符的就当文字、只给文字（"RDM"）；夹着二进制的（表计 ID）给
+ * "HEX（ASCII：文字）"（src/protocol/modbus_protocol.py 的 format_bytes_value，2026-12-29 下午用户定的"char类型也只显示ASCII"）。
+ * 所以 char 一行文字、不显示 HEX（同日上午用户定的"char类型直接展示ASCII就行"）；uint8 像文字的也一行文字，带了 ASCII 的
+ * 分两行：上面 HEX、下面 ASCII。写入：char 的写入框里写的就是文字（2026-12-29 用户定的"用户在上位机中的写入值是ASCII，
+ * 你转换成HEX再写入"：后台转成字节、短的末尾补 0），uint8 照旧写 HEX。
  *
  * 型号是设备自己的属性（设备管理的新增 / 编辑表单里选）。没选过的设备进这页让它补选（选了就记进设备）。
  * 寄存器的定义存在本机（后台 config/device_registers.json），不连寄存器管理系统也看得见；那边改了，点"刷新清单"更新。
@@ -47,6 +61,57 @@ import { RegmgrConfigDialog } from './RegmgrConfigDialog'
 
 /** 一条寄存器能不能写：权限是"读写"的（和导入成参数时的判断一致） */
 const writable = (register: DevRegsRegister): boolean => register.access === 'rw'
+
+/** 字节数组的寄存器（uint8）：读数后台给的是"HEX（ASCII：文字）"，带了 ASCII 的分两行显示（char 的只显示文字，见 charTextOf） */
+const isArray = (register: DevRegsRegister): boolean => register.type === 'uint8'
+
+/**
+ * 清单的六列（2026-12-29 用户提的"列可以拖动自定义长度"）：默认宽度和设计稿一样，最窄是挤到时候的底线。
+ * "中文名""当前值""写入值"三列分多出来的宽度（同日用户说"中文名列后面太长了，当前值很挤"：中文名封顶 240，多出来的给当前值和
+ * 写入值；952 宽时是 137 / 193 / 297）。拖过的列就是拖到的宽度，三列都拖过时右边留白。竖线不算列、固定 1 像素
+ */
+const COLUMNS: (ColumnBox & { label: string })[] = [
+  { key: 'address', label: '地址', base: 64, min: 56 },
+  { key: 'var', label: '变量名', base: 176, min: 80 },
+  { key: 'name', label: '中文名', base: 120, min: 120, max: 240, flex: true },
+  { key: 'type', label: '类型', base: 84, min: 64 },
+  { key: 'value', label: '当前值（读）', base: 176, min: 120, flex: true },
+  { key: 'write', label: '写入值（写）', base: 280, min: 280, flex: true },
+]
+/** 竖线在"当前值"和"写入值"之间：COLUMNS 里"写入值"的下标 */
+const DIVIDER_AT = 5
+
+/**
+ * 清单每一列显示成多宽：量清单有多宽、按拖过的宽度算，给样式变量 --reg-columns（每一行都按它排）。
+ * 还没量出来之前不给，用样式表里的默认列宽。list 是清单那一层（清单要取回来才画，所以等它出来再量）
+ */
+function useRegColumns(list: HTMLDivElement | null) {
+  const [sizes, setSizes] = useColumnSizes('devregs')
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    if (!list) return
+    const measure = () => setWidth(list.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [list])
+  // 自己排格子的清单留得了白：三列都拖过之后多出来的宽度不再硬塞给谁（用户拖到多宽就是多宽）
+  const fit = useMemo(() => fitColumnWidths(COLUMNS, sizes, width, 1, { blank: true }), [sizes, width])
+  const tracks = COLUMNS.flatMap((column, index) =>
+    index === DIVIDER_AT ? ['1px', `${fit.widths.get(column.key)}px`] : [`${fit.widths.get(column.key)}px`]
+  )
+  return {
+    /** 清单那一层的样式：列宽（还没量出来时是 undefined） */
+    style: (width ? { '--reg-columns': tracks.join(' ') } : undefined) as CSSProperties | undefined,
+    resize: (key: string, size: number) => setSizes({ ...sizes, [key]: Math.max(MIN_DRAG, size) }),
+    reset: (key: string) => {
+      const next = { ...sizes }
+      delete next[key]
+      setSizes(next)
+    },
+  }
+}
 
 /** 类型在清单里的写法：字符串、字节数组带着长度（char[16]、uint8[6]），其余照那边给的 */
 function typeText(register: DevRegsRegister): string {
@@ -59,24 +124,55 @@ const decimalsOf = (register: DevRegsRegister): number => (register.type === 'fl
 const unitOf = (register: DevRegsRegister): string =>
   register.unitSymbol && register.unitSymbol !== '/' ? register.unitSymbol : ''
 
-/** 当前值写成文字（字节串是后台给的一段 HEX，原样显示）；还没读是 --，读失败写原因 */
+/**
+ * 当前值写成文字：char 只给文字（lib/devregsText 的 charTextOf）；字节数组是后台给的一段 HEX 附 ASCII（原样显示，
+ * 分两行的见 twoLinesOf）；还没读是 --，读失败写原因
+ */
 function valueTextOf(register: DevRegsRegister, value: DevRwValue | undefined): string {
   if (value === undefined) return '--'
   if (!value.ok) return value.error || '读取失败'
+  if (register.type === 'char' && typeof value.value === 'string') return charTextOf(value.value)
   return valueText(value.value, decimalsOf(register), unitOf(register))
 }
 
-/** 点一下"当前值"把它填进写入框：数值就是那个数，字节串只取 HEX（不带后面附的 ASCII） */
-function draftOf(value: DevRwValue): string {
+/**
+ * 字节数组（uint8）的当前值分两行显示的两段文字（上面 HEX、下面 ASCII）：读数是"HEX（ASCII：文字）"才分（2026-12-29
+ * 用户提的；同一天 char 改成只显示文字，不分两行；下午后台改成像文字的只给文字，这样的 uint8 也只有一行）。
+ * 一行放不下时 ASCII 在最后面、会被截掉，所以有 ASCII 的单独给一行
+ */
+function twoLinesOf(register: DevRegsRegister, value: DevRwValue | undefined): { hex: string; ascii: string } | null {
+  if (!isArray(register) || !value?.ok || typeof value.value !== 'string') return null
+  const parts = splitAscii(value.value)
+  return parts.ascii ? parts : null
+}
+
+/** 鼠标停在读数上的提示：char 只显示文字，后台给的整段放在提示里（是文字时和显示的一样）；别的类型不用提示 */
+function hoverTextOf(register: DevRegsRegister, value: DevRwValue | undefined): string {
+  return value?.ok && register.type === 'char' && typeof value.value === 'string' ? value.value : ''
+}
+
+/** 点一下"当前值"把它填进写入框：数值就是那个数；uint8 字节数组填 HEX（"HEX（ASCII：文字）"只取 HEX；后台只给了文字的，
+ *  把文字转成字节的 HEX、短的末尾补 0）；char 填文字（写入框里写的就是文字，后台转成字节，2026-12-29 用户定的）——
+ *  读数是 HEX（全是 0 的、一个看得见的字符都没有的）就什么都不填，免得把 HEX 当成文字写回去 */
+function draftOf(register: DevRegsRegister, value: DevRwValue): string {
   if (!value.ok) return ''
-  if (typeof value.value === 'string') return value.value.split('（')[0].replace(/\s+/g, '')
+  if (register.type === 'char') {
+    if (typeof value.value !== 'string') return ''
+    const { ascii } = splitAscii(value.value)
+    return ascii || (isHexText(value.value) ? '' : value.value)
+  }
+  if (typeof value.value === 'string') {
+    const { hex, ascii } = splitAscii(value.value)
+    return ascii || isHexText(hex) ? hex.replace(/\s+/g, '') : hexOfText(hex, register.len ?? 6)
+  }
   return String(value.value)
 }
 
-/** 写入框的占位：按类型说一句要写什么样 */
+/** 写入框的占位：按类型说一句要写什么样（char 写文字，uint8 写 HEX） */
 function placeholderOf(register: DevRegsRegister): string {
   if (register.type === 'float') return '小数'
-  if (register.type === 'char' || register.type === 'uint8') return `HEX，${register.len ?? 6} 字节`
+  if (register.type === 'char') return `文字，最多 ${register.len ?? 6} 个字符`
+  if (register.type === 'uint8') return `HEX，${register.len ?? 6} 字节`
   return '整数'
 }
 
@@ -94,10 +190,14 @@ interface Group {
   items: DevRegsRegister[]
 }
 
-/** 一行上一次写入的结果 */
+/**
+ * 一行上一次写入的结果。text 是标签上的短字（写入成功 / 写入失败），reason 是失败的原因
+ * （标签停上去、这一行下面那行红字写它）
+ */
 interface WriteNote {
   tone: 'ok' | 'danger'
   text: string
+  reason: string
 }
 
 /**
@@ -154,6 +254,9 @@ export function DevRegsPage() {
   const [busy, setBusy] = useState<string | null>(null)
   /** 补选型号时选中的那一个 */
   const [picking, setPicking] = useState('')
+  /** 清单那一层（量它有多宽）和每一列的宽度（能拖的那套，见 useRegColumns） */
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null)
+  const columns = useRegColumns(listElement)
 
   useEffect(() => {
     void api.regmgr
@@ -221,18 +324,25 @@ export function DevRegsPage() {
     return Object.values(result.values).filter((item) => !item.ok).length
   }
 
+  /** 卡头"读取全部"读哪几条：选了一级分类就只读这一类里的（2026-12-29 用户提的：切到"SF6生产通讯接口"只有 21 条，
+   *  "读取全部"不该把 99 条都读一遍）；看着"全部"时读整份清单。搜索和"只看可写"只是把行藏起来，不影响读哪些 */
+  function readTargets(): DevRegsRegister[] {
+    return category ? registers.filter((item) => (item.cat1 || '') === category) : registers
+  }
+
   async function readAll(): Promise<void> {
-    if (!deviceId || !registers.length) return
+    const targets = readTargets()
+    if (!deviceId || !targets.length) return
     if (!connected) {
       message.warning('串口未连接：连接串口后才能读取')
       return
     }
     setBusy('read-all')
     try {
-      const result = await api.devregs.read(deviceId)
+      const result = category ? await api.devregs.read(deviceId, targets.map((item) => item.id)) : await api.devregs.read(deviceId)
       const failed = takeValues(result)
       setReadAt(result.at)
-      setGroupAt(Object.fromEntries(groupBy(registers).map((group) => [group.key, result.at])))
+      setGroupAt(Object.fromEntries(groupBy(targets).map((group) => [group.key, result.at])))
       if (failed) message.warning(`读完了，有 ${failed} 条没读到`)
     } catch (error) {
       message.error(`读取失败：${errorText(error)}`)
@@ -261,7 +371,7 @@ export function DevRegsPage() {
     }
   }
 
-  /** 写一条寄存器。写成了左边的当前值不动（要再看就读一次），写入框左边是"写入成功"；被拒绝时这一行多一行红字 */
+  /** 写一条寄存器。写成了左边的当前值不动（要再看就读一次），"写入"按钮右边是"写入成功"；被拒绝时标签写"写入失败"、这一行多一行红字写原因 */
   async function write(register: DevRegsRegister): Promise<void> {
     const id = String(register.id)
     if (!deviceId) return
@@ -269,13 +379,13 @@ export function DevRegsPage() {
     try {
       const result = await api.devregs.write(deviceId, id, drafts[id] ?? '')
       if (result.ok) {
-        setNotes((prev) => ({ ...prev, [id]: { tone: 'ok', text: '写入成功' } }))
+        setNotes((prev) => ({ ...prev, [id]: { tone: 'ok', text: '写入成功', reason: '' } }))
         setDrafts((prev) => ({ ...prev, [id]: '' }))
       } else {
-        setNotes((prev) => ({ ...prev, [id]: { tone: 'danger', text: result.error } }))
+        setNotes((prev) => ({ ...prev, [id]: { tone: 'danger', text: '写入失败', reason: result.error } }))
       }
     } catch (error) {
-      setNotes((prev) => ({ ...prev, [id]: { tone: 'danger', text: errorText(error) } }))
+      setNotes((prev) => ({ ...prev, [id]: { tone: 'danger', text: '写入失败', reason: errorText(error) } }))
     } finally {
       setBusy(null)
     }
@@ -444,15 +554,24 @@ export function DevRegsPage() {
             刷新清单
           </Button>
         </div>
-        <div className="reg-list" data-testid="devregs-list">
+        <div ref={setListElement} className="reg-list" data-testid="devregs-list" style={columns.style}>
           <div className="reg-row reg-head">
-            <span>地址</span>
-            <span>变量名</span>
-            <span>中文名</span>
-            <span>类型</span>
-            <span>当前值（读）</span>
-            <span className="reg-divider" />
-            <span>写入值（写）</span>
+            {COLUMNS.map((column, index) => (
+              <Fragment key={column.key}>
+                {index === DIVIDER_AT && <span className="reg-divider" />}
+                {/* 表头每一格右边一条把手：按住拖改这一列的宽，双击恢复（和设备管理、参数配置两张表一样） */}
+                <span className="reg-cell reg-head-cell" data-column={column.key}>
+                  <ResizableTitle
+                    label={column.label}
+                    cellSelector=".reg-head-cell"
+                    boxSelector=".reg-list"
+                    guideSelector=".reg-head"
+                    onResize={(size) => columns.resize(column.key, size)}
+                    onReset={() => columns.reset(column.key)}
+                  />
+                </span>
+              </Fragment>
+            ))}
           </div>
           {groups.length === 0 && <div className="py-8 text-center text-sm text-fg-secondary">没有符合条件的寄存器</div>}
           {groups.map((group) => {
@@ -503,6 +622,9 @@ export function DevRegsPage() {
                     const value = values[id]
                     const note = notes[id]
                     const text = valueTextOf(register, value)
+                    // 字节数组的读数带了 ASCII 的分两行：上面 HEX、下面 ASCII；char 的只一行文字（valueTextOf），HEX 放在提示里
+                    const lines = twoLinesOf(register, value)
+                    const hover = hoverTextOf(register, value)
                     const failed = value !== undefined && !value.ok
                     return (
                       <Fragment key={id}>
@@ -522,16 +644,32 @@ export function DevRegsPage() {
                               // 可写的寄存器，读到的值画成一块浅底的小块：点一下就填进右边的写入框，不用照着抄
                               <button
                                 type="button"
-                                className={`reg-value${failed ? ' is-failed' : ''}`}
-                                title="点一下填进右边的写入框"
-                                onClick={() => value && setDrafts((prev) => ({ ...prev, [id]: draftOf(value) }))}
+                                className={`reg-value${lines ? ' is-two-line' : ''}${failed ? ' is-failed' : ''}`}
+                                title={lines ? `${text}\n点一下填进右边的写入框` : hover ? `${hover}\n点一下填进右边的写入框` : '点一下填进右边的写入框'}
+                                onClick={() => value && setDrafts((prev) => ({ ...prev, [id]: draftOf(register, value) }))}
                               >
-                                {text}
+                                {lines ? (
+                                  <>
+                                    <span>{lines.hex}</span>
+                                    <span className="reg-ascii">ASCII：{lines.ascii}</span>
+                                  </>
+                                ) : (
+                                  text
+                                )}
                               </button>
+                            ) : lines ? (
+                              // 只读的字节数组：上面 HEX、下面 ASCII，两行各 18 高，正好是这一行的高
+                              <span
+                                className={`block py-0.5 font-mono text-xs font-bold leading-[18px]${failed ? ' text-danger' : ''}`}
+                                title={text}
+                              >
+                                <span className="block truncate">{lines.hex}</span>
+                                <span className="block truncate font-normal text-fg-secondary">ASCII：{lines.ascii}</span>
+                              </span>
                             ) : (
                               <span
                                 className={`block truncate font-mono font-bold${failed ? ' text-danger' : ''}`}
-                                title={text}
+                                title={hover || text}
                               >
                                 {text}
                               </span>
@@ -540,34 +678,40 @@ export function DevRegsPage() {
                           <span className="reg-divider" />
                           <span className="reg-cell">
                             {writable(register) ? (
-                              <span className="flex items-center gap-2">
-                                {/* 结果位：没写过是空的，写了之后放"写入成功 / 写入失败"的标签；位置一直留着，写入框不跳 */}
-                                {note ? (
-                                  <StatusTag tone={note.tone} title={note.text}>
-                                    {note.text}
-                                  </StatusTag>
-                                ) : (
-                                  <span className="w-16 shrink-0" />
+                              // 写入框贴着格子左边，和只读那一行的"只读"对齐（2026-12-29 用户提的）。这一格不换行（同日用户提的
+                              // "写入按钮和文本框同一行，不要分两行"）：写入框和"写入"按钮绑成一组，这一列窄了是写入框让位置（最窄 40），
+                              // 按钮不会被挤到下一行；结果标签跟在按钮右边，列窄到放不下时标签被格子截掉（按钮和写入框不让）。
+                              // 写入框跟着这一列的宽度走（同日用户提的"扩大写入值文本框的宽度，放不下长字节数组数据"）：
+                              // 起步按最窄的 124 占位、多出来的都给它（最窄 40 + 按钮算一组，最宽 480）
+                              <span className="flex items-center gap-2 overflow-hidden">
+                                <span className="flex min-w-[96px] max-w-[536px] grow items-center gap-2">
+                                  <Input
+                                    size="small"
+                                    className={`${register.type === 'char' ? '' : 'font-mono '}min-w-[40px] grow basis-[124px]`}
+                                    aria-label={`写入 ${register.name || register.varName}`}
+                                    placeholder={placeholderOf(register)}
+                                    value={drafts[id] ?? ''}
+                                    disabled={!connected}
+                                    onChange={(event) => setDrafts((prev) => ({ ...prev, [id]: event.target.value }))}
+                                    onPressEnter={() => drafts[id] && connected && void write(register)}
+                                  />
+                                  <Button
+                                    size="small"
+                                    className="shrink-0"
+                                    disabled={!connected || !drafts[id]}
+                                    loading={busy === `write:${id}`}
+                                    onClick={() => void write(register)}
+                                  >
+                                    写入
+                                  </Button>
+                                </span>
+                                {note && (
+                                  <span className="shrink-0">
+                                    <StatusTag tone={note.tone} title={note.reason || note.text}>
+                                      {note.text}
+                                    </StatusTag>
+                                  </span>
                                 )}
-                                <Input
-                                  size="small"
-                                  className="font-mono"
-                                  style={{ width: 124 }}
-                                  aria-label={`写入 ${register.name || register.varName}`}
-                                  placeholder={placeholderOf(register)}
-                                  value={drafts[id] ?? ''}
-                                  disabled={!connected}
-                                  onChange={(event) => setDrafts((prev) => ({ ...prev, [id]: event.target.value }))}
-                                  onPressEnter={() => drafts[id] && connected && void write(register)}
-                                />
-                                <Button
-                                  size="small"
-                                  disabled={!connected || !drafts[id]}
-                                  loading={busy === `write:${id}`}
-                                  onClick={() => void write(register)}
-                                >
-                                  写入
-                                </Button>
                               </span>
                             ) : (
                               <span className="text-xs text-fg-secondary">只读</span>
@@ -575,12 +719,14 @@ export function DevRegsPage() {
                           </span>
                         </div>
                         {note?.tone === 'danger' && (
-                          // 写入失败的，这一行多出一行红字写明原因（从"当前值"那一格的文字处写起）
+                          // 写入失败的，这一行多出一行红字写明原因：前四格让开，从"当前值"那一格的文字处写起，一直写到行尾
                           <div className="reg-row reg-reason" data-testid="reg-reason">
                             <span className="reg-reason-gap" />
-                            <TriangleAlert size={14} className="shrink-0 text-danger" />
-                            <span className="min-w-0 flex-1 truncate text-xs text-danger" title={note.text}>
-                              {note.text}
+                            <span className="reg-reason-text flex items-center gap-1.5">
+                              <TriangleAlert size={14} className="shrink-0 text-danger" />
+                              <span className="min-w-0 flex-1 truncate text-xs text-danger" title={note.reason || note.text}>
+                                {note.reason || note.text}
+                              </span>
                             </span>
                           </div>
                         )}

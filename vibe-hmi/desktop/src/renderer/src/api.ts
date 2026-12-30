@@ -49,10 +49,16 @@ export interface DeviceSummary {
   /** 型号（2026-12-22 加的）：寄存器管理系统里的产品——设备寄存器页按它带出寄存器清单。没选是空串 */
   model_id: string
   model_name: string
+  /** 在不在线（2026-12-29 起，按离线判定策略算：串口连着、而且最后一次有效通讯在阈值之内；策略关着时串口连着就算在线） */
+  online: boolean
+  /** 最后一次有效通讯的时刻（Unix 时间戳，毫秒）；从没通讯过是 null。后台重启后重新记 */
+  last_seen: number | null
+  /** 这台设备归不归离线判定策略管（策略关着、或者不在作用范围里是 false） */
+  judged: boolean
 }
 
 /** 新增、修改设备时填的内容 */
-export type DeviceFields = Omit<DeviceSummary, 'id' | 'param_count'>
+export type DeviceFields = Omit<DeviceSummary, 'id' | 'param_count' | 'online' | 'last_seen' | 'judged'>
 
 /** 一条参数定义（params.json 里的一项） */
 export interface ParamDef {
@@ -372,7 +378,7 @@ export interface GwSensorStatus {
   log: GwLogItem[]
 }
 
-/** 温度压力密度数据。设备返回"无效 / 未采集"的是 null */
+/** 温度压力密度数据。设备没启用这一项时回全 FF（NaN），那一项是 null：读是成功的，界面照实显示 NaN、不算读取失败 */
 export interface GwRealtime {
   ok: true
   density: number | null

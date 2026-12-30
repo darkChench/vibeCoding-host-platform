@@ -130,6 +130,21 @@ def writable(register: dict) -> bool:
     return regmgr.to_param(register)["access"] != "只读"
 
 
+def char_hex(register: dict, value) -> str:
+    """char 寄存器要写的文字（界面写入框里用户打的 ASCII）转成字节的十六进制（2026-12-29 用户定的："char类型变量用户在
+    上位机中的写入值是ASCII，你转换成HEX再写入"）。只认可打印的 ASCII（0x20～0x7E），别的字符不行；不能超过寄存器的长度；
+    短的末尾补 0——和设备里存字符串的惯例一样，读的时候末尾的 0 也去掉。不合法时抛 ValueError，原因给用户看"""
+    text = str(value if value is not None else "")
+    length = int((regmgr.to_param(register) or {}).get("len") or 6)
+    if not text:
+        raise ValueError(f"要写文字（最多 {length} 个字符）")
+    if any(not 0x20 <= ord(char) <= 0x7E for char in text):
+        raise ValueError("char 寄存器只能写英文字母、数字和符号（ASCII），不能写中文和别的文字")
+    if len(text) > length:
+        raise ValueError(f"最多 {length} 个字符（现在是 {len(text)} 个）")
+    return (text.encode("ascii") + b"\x00" * (length - len(text))).hex().upper()
+
+
 def check_value(param: dict, value) -> str | None:
     """要写进去的值合不合这条寄存器的类型（值是界面写入框里的文字）；合法返回 None，不然返回原因。
     整数类型按小数位放大后要是整数、在类型的范围里；float32 是有限的数；字节串是偶数位的十六进制、长度要够"""

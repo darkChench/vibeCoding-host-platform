@@ -6,8 +6,8 @@
 这部分原来写在 PySide6 的国网配置页里，页面迁到 Electron 之后搬到后台，界面只负责填表和显示结果。
 
 一次读写就是一次或几次串口收发，在调用它的线程上同步完成（后台里是 rpc 的分发线程）。
-串口不在这里拿，而是由 transact 传进来（后台里是 serial_manager.transact，测试里是替身）：
-发一帧、等回包，没响应返回 None。
+串口不在这里拿，而是由 transact 传进来（后台里是 api.py 的 _gw_transact：它包着 serial_manager.transact，发一帧、等回包，
+并把这一帧收发记进串口终端和串口日志；测试里是替身）：发一帧、等回包，没响应返回 None。
 
 结果统一成两种（都能直接转成 JSON）：
     成功  {"ok": True, ...解析出来的字段, "log": [{"label", "request", "response"}, ...]}

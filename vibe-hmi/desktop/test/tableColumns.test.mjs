@@ -88,6 +88,82 @@ test('还没量出容器有多宽（0）：各列按最窄排', () => {
   assert.equal(fit.scrollX, 44 + 240)
 })
 
+// 设备寄存器的清单（2026-12-29 用户提的"列可以拖动自定义长度"）：竖线不算列、占 1；"中文名"（封顶 240）"当前值""写入值"三列占剩下的。
+// 同一天用户又说"中文名列后面太长了，当前值很挤；无法缩小中文名列宽"：当前值也占剩下的、中文名封顶，拖过的列就是拖到的宽度
+const REGS = [
+  { key: 'address', base: 64, min: 56 },
+  { key: 'var', base: 176, min: 80 },
+  { key: 'name', base: 120, min: 120, max: 240, flex: true },
+  { key: 'type', base: 84, min: 64 },
+  { key: 'value', base: 176, min: 120, flex: true },
+  { key: 'write', base: 280, min: 280, flex: true }
+]
+const BLANK = { blank: true }
+
+test('三列占剩下的：卡片里 952 宽时各按默认宽度、多出来的 51 平分——中文名 137、当前值 193、写入值 297', () => {
+  const fit = fitColumnWidths(REGS, {}, 952, 1, BLANK)
+  assert.equal(fit.widths.get('address'), 64)
+  assert.equal(fit.widths.get('var'), 176)
+  assert.equal(fit.widths.get('type'), 84)
+  assert.equal(fit.widths.get('name'), 137)
+  assert.equal(fit.widths.get('value'), 193)
+  assert.equal(fit.widths.get('write'), 297)
+  assert.equal(sum(fit) + 1, 952)
+  assert.equal(fit.scrollX, 952)
+})
+
+test('三列占剩下的：宽屏上中文名先到上限 240 就退出，多出来的当前值、写入值平分；除不尽的 1 像素给最后一个', () => {
+  const even = fitColumnWidths(REGS, {}, 1501, 1, BLANK)
+  assert.equal(even.widths.get('name'), 240)
+  assert.equal(even.widths.get('value'), 416)
+  assert.equal(even.widths.get('write'), 520)
+  const odd = fitColumnWidths(REGS, {}, 1502, 1, BLANK)
+  assert.equal(odd.widths.get('value'), 416)
+  assert.equal(odd.widths.get('write'), 521)
+  assert.equal(sum(odd) + 1, 1502)
+  assert.equal(fitColumnWidths(REGS, {}, 4000, 1, BLANK).widths.get('name'), 240)
+})
+
+test('拖窄"占剩下的"中文名：就是拖到的宽度，多出来的全给没拖过的两列（以前拖窄没有用，多出来的还会分回给它）', () => {
+  const fit = fitColumnWidths(REGS, { name: 200 }, 1501, 1, BLANK)
+  assert.equal(fit.widths.get('name'), 200)
+  assert.equal(fit.widths.get('value'), 436)
+  assert.equal(fit.widths.get('write'), 540)
+  assert.equal(sum(fit) + 1, 1501)
+})
+
+test('三列都拖过了（自己排格子的清单）：各是各的宽度，右边留白', () => {
+  const fit = fitColumnWidths(REGS, { name: 200, value: 300, write: 400 }, 1501, 1, BLANK)
+  assert.deepEqual(Object.fromEntries(fit.widths), { address: 64, var: 176, name: 200, type: 84, value: 300, write: 400 })
+  assert.equal(sum(fit), 1224)
+})
+
+test('组件库的表格留不了白：唯一占剩下的那列拖窄了，多出来的还是给它', () => {
+  const fit = fitColumnWidths(BOXES, { c: 100 }, 1000, 0)
+  assert.equal(fit.widths.get('c'), 700)
+  assert.equal(sum(fit), 1000)
+})
+
+test('把"变量名"拖宽到放不下，没拖过的列缩（刚好放下为止，不一定缩到最窄），占剩下的三列不让过自己的最窄', () => {
+  const fit = fitColumnWidths(REGS, { var: 300 }, 952, 1, BLANK)
+  assert.equal(fit.widths.get('var'), 300)
+  assert.equal(fit.widths.get('address'), 57)
+  assert.equal(fit.widths.get('type'), 74)
+  assert.equal(fit.widths.get('name'), 120)
+  assert.equal(fit.widths.get('value'), 120)
+  assert.equal(fit.widths.get('write'), 280)
+  assert.equal(sum(fit) + 1, 952)
+  assert.equal(fit.scrollX, 952)
+})
+
+test('把占剩下的"写入值"拖到 600：它是拖到的宽度，别的缩到最窄还放不下，清单比卡片宽、出横向滚动条', () => {
+  const fit = fitColumnWidths(REGS, { write: 600 }, 952, 1, BLANK)
+  assert.equal(fit.widths.get('write'), 600)
+  assert.equal(fit.widths.get('name'), 120)
+  assert.equal(fit.widths.get('value'), 120)
+  assert.equal(fit.scrollX, 1 + 56 + 80 + 120 + 64 + 120 + 600)
+})
+
 test('通讯间隔的档位：8 档，默认 1 秒；写出来是"每 N 秒 / 每 N 分钟"', () => {
   assert.deepEqual(POLL_INTERVALS, [1, 2, 5, 10, 30, 60, 300, 900])
   assert.equal(DEFAULT_POLL_INTERVAL, 1)

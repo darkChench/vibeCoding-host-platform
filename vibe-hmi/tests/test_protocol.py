@@ -252,19 +252,28 @@ class TestModbusProtocol:
         assert result["response"] == result["frame"]
 
     def test_bytes_param_read_and_write(self):
-        """字节串参数（2026-12-21 用户定的）：读显示 HEX 附 ASCII，写用功能码 16、长度要和 len 一致"""
+        """字节串参数（2026-12-21 用户定的）：像文字的读数只给文字，别的 HEX 附 ASCII，写用功能码 16、长度要和 len 一致"""
         proto = ModbusProtocol(slave_id=1, connection_state="connected")
         proto.set_mock_transport(True)
         param = self._make_param(name="meter_id", address="2000", type="bytes",
                                  access="读写", unit="-", decimals=0, len=6)
 
         assert param_reg_count(param) == 3
-        # 全部字节都可打印时附 ASCII；0x20 这种不可打印的就不附
+        # 2026-12-29 下午用户提的"实时监控中 char 类型也只显示 ASCII"：参数分不出 char / uint8，按内容判——去掉末尾补的 0 之后
+        # 全是可打印字符的当文字、只给文字。夹着不可打印字节的（表计 ID 这类二进制、中间补 0 的）照旧 HEX 附 ASCII：
+        # 有一个看得见的字符就附（同日上午改的），不可打印的写一个点、末尾补的 0 不写；一个看得见的字符都没有的不附
         parsed = parse_read_response([1, 0x03, 6, 0x43, 0x31, 0x43, 0x34, 0x08, 0x20], param)
-        assert parsed["eng_value"] == "43 31 43 34 08 20"
-        data = [0x43, 0x31, 0x43, 0x34]
-        assert format_bytes_value(data) == "43 31 43 34（ASCII：C1C4）"
-        assert format_bytes_value([0x01, 0x02]) == "01 02"          # 不可打印就不附
+        assert parsed["eng_value"] == "43 31 43 34 08 20（ASCII：C1C4. ）"
+        assert format_bytes_value([0x43, 0x31, 0x43, 0x34]) == "C1C4"
+        assert format_bytes_value([0x01, 0x02]) == "01 02"          # 一个看得见的字符都没有（表计 ID 这类二进制）就不附
+        assert format_bytes_value([0xC1, 0xC4, 0x08, 0x20]) == "C1 C4 08 20"    # 只有末尾一个空格，也不附
+        assert format_bytes_value([0x20, 0x20]) == "20 20"          # 只有空格的不算文字
+        assert format_bytes_value([]) == ""
+        model = list(b"RDM") + [0] * 13                               # char[16]："RDM" 后面补 0
+        assert format_bytes_value(model) == "RDM"
+        assert format_bytes_value(list(b"2601Y0001") + [0]) == "2601Y0001"
+        assert format_bytes_value([0x52, 0x44, 0x00, 0x4D, 0, 0]) == "52 44 00 4D 00 00（ASCII：RD.M）"  # 中间的 0 是点，只去末尾的
+        assert format_bytes_value([0x00, 0x41]) == "00 41（ASCII：.A）"                    # 开头的 0 也是点
 
         result = proto.write_param(param, "c1c4 0820 0004")            # 带空格、小写都收
         assert result["ok"] is True
@@ -279,10 +288,10 @@ class TestModbusProtocol:
         assert bad["ok"] is False and "十六进制" in bad["error"]
 
     def test_bytes_param_short_read_pads(self):
-        """回包数据不足 len 时补零，别越界"""
+        """回包数据不足 len 时补零，别越界（字节用不可打印的：像文字的只给文字，看不出补的 0）"""
         param = self._make_param(name="meter_id", address="2000", type="bytes", access="读写", len=6)
-        parsed = parse_read_response([1, 0x03, 2, 0x43, 0x31], param)
-        assert parsed["eng_value"].startswith("43 31 00 00 00 00")
+        parsed = parse_read_response([1, 0x03, 2, 0xC1, 0xC4], param)
+        assert parsed["eng_value"] == "C1 C4 00 00 00 00"
 
     def test_write_param_disconnected(self):
         """断线时 write_param 返回 ok=False"""

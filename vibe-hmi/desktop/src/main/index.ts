@@ -146,7 +146,7 @@ function createWindow(): void {
     autoHideMenuBar: true,
     title: WINDOW_TITLE,
     // 底色跟随系统主题，避免窗口出现时先白一下（和界面的页面底色一致，见 renderer 的 styles.css）
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#12161c' : '#f2f4f7',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#14161a' : '#f2f4f7',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,

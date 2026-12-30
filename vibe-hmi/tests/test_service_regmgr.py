@@ -819,7 +819,7 @@ class TestDevRegs:
         assert set(values) == {str(register["id"]) for register in PRODUCT_REGISTERS if register["active"]}
         assert values["11"] == {"ok": True, "value": 10.0, "error": ""}  # oil_temp：float32、地址 100
         assert values["12"]["value"] == 55 and values["13"]["value"] == -5
-        assert values["16"]["value"].startswith("41 42 00 00")  # 字节串：HEX 为主
+        assert values["16"]["value"] == "AB"  # 字节串：像文字的只给文字（2026-12-29 下午改的），补的 0 不显示
         assert all(info["ok"] for info in values.values())
         # 只读某几条（界面上是一个二级分组里的）
         assert set(_job(env, "devregs.read", device_id="dev-001", ids=[13])["values"]) == {"13"}
@@ -837,6 +837,125 @@ class TestDevRegs:
         assert "长度" in str(_error(env, "devregs.write", device_id="dev-001", id=17, value="C1C4"))
         assert _call(env, "devregs.write", device_id="dev-001", id=17, value="C1 C4 08 20 00 00 00 00")["ok"] is True
         assert bus.registers[120] == 0xC1C4
+
+    def test_char_is_written_as_text(self, env, monkeypatch):
+        """char 寄存器按文字写（2026-12-29 用户定的："用户在上位机中的写入值是ASCII，你转换成HEX再写入"）：
+        后台把 ASCII 转成字节、短的末尾补 0，再按字节串写。原来要用户自己写 HEX（"RDM" 得写成 52444D0000…）"""
+        _with_model(env)
+        monkeypatch.setitem(next(row for row in env.system.registers[1] if row["id"] == 16), "access", "rw")  # device_name：本来只读
+        _job(env, "devregs.refresh", device_id="dev-001")
+        bus = FakeBus()
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", True)
+        monkeypatch.setattr(sm_module.serial_manager, "transact", bus.transact)
+
+        def write(value):
+            return _call(env, "devregs.write", device_id="dev-001", id=16, value=value)
+
+        def problem(value):
+            return str(_error(env, "devregs.write", device_id="dev-001", id=16, value=value))
+
+        assert "要写文字" in problem("")
+        assert "只能写英文字母" in problem("变压器")
+        assert "最多 16 个字符（现在是 17 个）" in problem("X" * 17)
+        assert bus.writes == []
+        assert write("RDM")["ok"] is True
+        assert [bus.registers.get(110 + offset, 0) for offset in range(16)] == [0x5244, 0x4D00] + [0] * 14  # R D M，后面补 0
+        # 写完读回：像文字的字节串只给文字（2026-12-29 下午改的 format_bytes_value）
+        assert write("RDM")["value"] == "RDM"
+        # 正好 16 个字符：一个 0 都不补
+        assert write("6RY.019.108 V1.0")["ok"] is True
+        assert [bus.registers.get(110 + offset, 0) for offset in range(8)] == [0x3652, 0x592E, 0x3031, 0x392E, 0x3130, 0x3820, 0x5631, 0x2E30]
+        # uint8 字节数组照旧按 HEX 写
+        assert "十六进制" in str(_error(env, "devregs.write", device_id="dev-001", id=17, value="RDM"))
+        assert _call(env, "devregs.write", device_id="dev-001", id=17, value="C1C4082000000000")["ok"] is True
+        assert bus.registers[120] == 0xC1C4
+
+
+def _connected_bus(monkeypatch, registers=None):
+    """串口换成替身（连着的），返回这排寄存器"""
+    bus = FakeBus(registers or {})
+    monkeypatch.setattr(sm_module.serial_manager, "_is_connected", True)
+    monkeypatch.setattr(sm_module.serial_manager, "transact", bus.transact)
+    return bus
+
+
+def _online(methods) -> dict:
+    """设备 id → (在不在在线, 最后一次通讯)"""
+    return {device["id"]: (device["online"], device["last_seen"]) for device in methods["device.list"]({})["devices"]}
+
+
+class TestPresence:
+    """在线 / 离线（2026-12-29 用户定的：按每台设备最后一次有效通讯的时间判；规矩见 presence.py）。
+    原来"在线设备"是"串口连着就算全部在线"，离线判定策略只存不用"""
+
+    def test_communication_puts_a_device_online_and_the_policy_decides_the_rest(self, env, monkeypatch):
+        _with_model(env)
+        _job(env, "devregs.refresh", device_id="dev-001")
+        _connected_bus(monkeypatch, {104: 5})
+        # 串口连着、还没通讯过：策略开着（默认 10 分钟），谁都是离线
+        assert all(not online for online, _ in _online(env.methods).values())
+        _job(env, "devregs.read", device_id="dev-001")
+        states = _online(env.methods)
+        assert states["dev-001"][0] is True and states["dev-001"][1] is not None
+        assert all(not states[device_id][0] for device_id in states if device_id != "dev-001")  # 别的设备还是没通讯过
+        # 上线那一刻就推 device.presence（不用等定时查）；last_seen 一起给
+        pushed = [event for event in env.sink.events("device.presence") if event["device_id"] == "dev-001" and event["online"]]
+        assert len(pushed) == 1 and pushed[0]["judged"] is True and pushed[0]["last_seen"] == states["dev-001"][1]
+        # 被拒绝的写入不算通讯：最后一次通讯的时刻没变
+        before = _online(env.methods)["dev-001"][1]
+        monkeypatch.setattr(sm_module.serial_manager, "transact", FakeBus({104: 5}, refuse=[104]).transact)
+        assert _call(env, "devregs.write", device_id="dev-001", id=13, value="7")["ok"] is False  # 异常 04
+        assert _online(env.methods)["dev-001"][1] == before
+        # 策略关掉：串口连着就算在线（谁都不归策略管）
+        _call(env, "policy.update", enable=False, timeout=10, unit="分钟", scope="全部设备")
+        assert all(device["online"] and not device["judged"] for device in env.methods["device.list"]({})["devices"])
+        # 串口断开：全部离线
+        monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
+        assert all(not online for online, _ in _online(env.methods).values())
+        # 删掉设备，它的记录一起删（不留幽灵状态）
+        _call(env, "device.delete", ids=["dev-001"])
+        assert "dev-001" not in _online(env.methods)
+
+    def test_time_takes_a_device_offline_and_the_watcher_tells_the_ui(self, env, monkeypatch):
+        """离线是"时间到了"才变的：正式运行的后台每秒查一遍（watch_presence），变了推 device.presence"""
+        _with_model(env)
+        _job(env, "devregs.refresh", device_id="dev-001")
+        _connected_bus(monkeypatch, {104: 5})
+        _call(env, "policy.update", enable=True, timeout=1, unit="秒", scope="全部设备")
+        server = rpc.RpcServer(out=env.sink)
+        methods = api.build_methods(server, watch_presence=0.05)  # 测试里查得勤一点
+
+        def read_all():
+            # 第二套方法表的任务编号从头数，和前面 env 那套的重复：按 tag 一起认
+            job_id = methods["devregs.read"]({"device_id": "dev-001"})["job_id"]
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                found = [event for event in env.sink.events("job.done") if event["job_id"] == job_id and event["tag"] == "devregs.read"]
+                if found:
+                    assert found[0]["ok"], found[0].get("error")
+                    return
+                time.sleep(0.01)
+            raise AssertionError("任务没有结束")
+
+        try:
+            read_all()
+            assert _online(methods)["dev-001"][0] is True
+            # 定时查一开始会把每台的现状推一遍：只看上线之后的
+            before = len(env.sink.events("device.presence"))
+            deadline = time.time() + 3
+            while time.time() < deadline:
+                offline = [event for event in env.sink.events("device.presence")[before:]
+                           if event["device_id"] == "dev-001" and not event["online"]]
+                if offline:
+                    break
+                time.sleep(0.02)
+            assert offline and offline[-1]["judged"] is True, "1 秒没通讯之后没有推离线"
+            assert _online(methods)["dev-001"][0] is False
+            # 再通讯一次就恢复在线
+            read_all()
+            assert _online(methods)["dev-001"][0] is True
+        finally:
+            server.on_shutdown()
 
 
 # ===== 分类管理页（2026-12-22 实现的） =====

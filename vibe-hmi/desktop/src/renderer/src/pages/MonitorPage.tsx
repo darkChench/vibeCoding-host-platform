@@ -11,6 +11,7 @@ import { useTrend } from '../components/trend/TrendController'
 import { POLL_INTERVALS, TIME_RANGES } from '../components/trend/timeRanges'
 import { ControlLabel, EmptyHint, IconButton, Metric, PageHeader, StatusTag } from '../components/ui'
 import { useFeedback } from '../lib/feedback'
+import { shownUnit } from '../lib/format'
 import { errorText } from '../lib/hmi'
 import { useStore } from '../lib/store'
 import { devices, setCurrentDevice } from '../state/devices'
@@ -193,7 +194,7 @@ export function MonitorPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                   <Metric
                     key={param.name}
                     label={param.display || param.name}
-                    unit={param.unit}
+                    unit={shownUnit(param.unit)}
                     value={metricValue(latest[param.name], param.decimals)}
                     status={metricStatus(latest[param.name], lastTick)}
                     error={metricError(latest[param.name])}

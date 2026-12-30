@@ -113,10 +113,13 @@ class Recorder:
         self.device = device
         self.switch_ok = switch_ok
         self.events: list[str] = []
+        self.exchanges: list[tuple[bytes, bytes | None]] = []   # (发出去的请求, 收回来的回包；没回包是 None)
 
     def transact(self, data):
         self.events.append("send " + gw.hex_of(list(data))[:23])
-        return self.device.transact(data)
+        response = self.device.transact(data)
+        self.exchanges.append((bytes(data), response))
+        return response
 
     def set_baudrate(self, rate):
         self.events.append(f"baud {rate}")
@@ -387,11 +390,47 @@ def gateway(monkeypatch, tmp_path):
     monkeypatch.setattr(sm_module.serial_manager, "_is_connected", True)
     monkeypatch.setattr(sm_module.serial_manager, "transact", recorder.transact)
     monkeypatch.setattr(sm_module.serial_manager, "set_baudrate", recorder.set_baudrate)
-    return SimpleNamespace(methods=api.build_methods(rpc.RpcServer(out=SimpleNamespace(write=lambda text: len(text), flush=lambda: None))),
-                           device=device, recorder=recorder, store=store)
+    written: list[str] = []  # 后台推给界面的每一行（事件都在里面）
+    out = SimpleNamespace(write=written.append, flush=lambda: None)
+    return SimpleNamespace(methods=api.build_methods(rpc.RpcServer(out=out)),
+                           device=device, recorder=recorder, store=store, out=written)
+
+
+def _saved_lines(methods) -> list[str]:
+    """串口日志立即保存，返回文件里的各行（去掉行首的时间："TX  01 66 …"）"""
+    with open(methods["serial_log.save_now"]({})["path"], encoding="utf-8") as handle:
+        return [line.split("  ", 1)[1] for line in handle.read().split("\n")]
 
 
 class TestApi:
+    def test_frames_reach_the_terminal_and_the_serial_log(self, gateway):
+        """国网的读、写和别的收发一样：发出去的请求、收回来的回包各一行进串口终端和串口日志文件
+        （2026-12-29 用户提的：原来 gw.* 直接用 serial_manager.transact，帧只放在返回结果的报文流水里，终端和文件里都没有）"""
+        methods, out = gateway.methods, gateway.out
+        methods["serial_log.set_display"]({"display": "hex"})
+
+        def shown():
+            return [(m["params"]["direction"], m["params"]["label"], m["params"]["content"])
+                    for m in map(json.loads, out) if m.get("event") == "log.line"]
+
+        assert methods["gw.read_realtime"]({})["ok"]
+        request, response = gateway.recorder.exchanges[-1]
+        assert shown() == [("tx", "TX", gw.hex_of(request)), ("rx", "RX", gw.hex_of(response))]
+        assert methods["gw.write_thresholds"]({"values": {"alarm": 1, "lock1": 2, "lock2": None, "overpress": 3}})["ok"]
+        # 分四步写：每一步先 TX 后 RX（这一步的回包是回显），次序和串口上的对得上
+        pairs = [(("tx", "TX", gw.hex_of(frame)), ("rx", "RX", gw.hex_of(frame))) for frame in gateway.device.writes]
+        assert shown()[2:] == [entry for pair in pairs for entry in pair]
+        assert _saved_lines(methods) == [f"{label}  {content}" for _direction, label, content in shown()]
+
+        # 设备不回话：终端里 TX 后面跟一行超时提示；发出去的请求照样进文件，提示不进（诊断信息）
+        out.clear()
+        gateway.device.fail_at = len(gateway.device.received) + 1
+        failed = methods["gw.read_sensor"]({})
+        assert failed["ok"] is False and failed["reason"].startswith("设备无响应（超时）")
+        request, response = gateway.recorder.exchanges[-1]
+        assert response is None
+        assert shown() == [("tx", "TX", gw.hex_of(request)), ("rx", "TIMEOUT", f"等待 {mp.CONFIG['timeout_ms']}ms 无响应")]
+        assert _saved_lines(methods) == ["TX  " + gw.hex_of(request)]
     def test_not_connected(self, gateway, monkeypatch):
         monkeypatch.setattr(sm_module.serial_manager, "_is_connected", False)
         with pytest.raises(rpc.RpcError, match="串口未连接"):

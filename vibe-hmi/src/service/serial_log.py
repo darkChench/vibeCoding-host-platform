@@ -4,6 +4,8 @@
 
 记哪些（用户定的：只记串口线上真实收发的帧）：
   - 协议层收发的请求和响应（轮询这些，走 api.py 的 on_log）
+  - 国网配置页的读和写（2026-12-29 加的：gw.* 原来直接用 serial_manager.transact，这一路的帧不进终端也不进文件；
+    现在 api.py 的 _gw_transact 把每一帧收发交给 on_log）
   - 串口页手动发送的帧（api.py 的 serial_send）
   - 设备主动推上来的字节（api.py 的 on_data_received）：和界面终端一样按"静默 50 毫秒"分成一帧，
     规则同 desktop/src/main/serialFramer.ts

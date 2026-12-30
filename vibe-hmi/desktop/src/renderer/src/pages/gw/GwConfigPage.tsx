@@ -247,6 +247,9 @@ interface DeviceForm {
 type ThresholdForm = Record<ThresholdKey, string>
 
 
+/** 现在的时刻 HH:MM:SS（卡片上"更新：…"、"更新于 …"用的） */
+const clock = (): string => new Date().toLocaleTimeString('sv-SE')
+
 /**
  * "自动采集"：按采集频率（intervalMs，默认 1 秒）读，读了就交给 onData。不重叠：上一次没回来就跳过这一轮
  */
@@ -337,6 +340,9 @@ export function GwConfigPage() {
   /** 传感器类型标识：只有读设备基本信息时才返回 */
   const [sensorType, setSensorType] = useState('')
   const [realtime, setRealtime] = useState<GwRealtime | null>(null)
+  /** 实时数据最后一次读到的时刻：手动"读取"和自动采集都记（读数格状态行的"更新于 …"用它。
+   * 2026-12-29 修的：以前只在自动采集时记，手动读了"更新于"后面是空的） */
+  const [realtimeAt, setRealtimeAt] = useState('')
   const [realtimeAuto, setRealtimeAuto] = useState(false)
   const sensorRead = useAutoRead<GwSensorStatus>(
     sensorAuto,
@@ -347,7 +353,10 @@ export function GwConfigPage() {
   const realtimeRead = useAutoRead<GwRealtime>(
     realtimeAuto,
     (id) => api.gw.readRealtime(id),
-    setRealtime,
+    (value) => {
+      setRealtime(value)
+      setRealtimeAt(clock())
+    },
     rateMs(rates.realtime)
   )
   /** 进入页面时的时间（日期时间字段的初始值） */
@@ -371,7 +380,6 @@ export function GwConfigPage() {
   }
 
   const slave = deviceList.find((device) => device.id === deviceId)?.slave_id
-  const clock = (): string => new Date().toLocaleTimeString('sv-SE')
   /** 三张表的表单：标签在左（名称宽度 + 12 的间隔，写在各张表的 labelCol 里），一行两个字段 */
   const formLayout = (labelWidth: number) => ({
     layout: 'horizontal' as const,
@@ -551,6 +559,7 @@ export function GwConfigPage() {
       () => api.gw.readRealtime(deviceId),
       (result) => {
         setRealtime(result)
+        setRealtimeAt(clock())
       }
     )
   }
@@ -975,16 +984,10 @@ export function GwConfigPage() {
                     key={metric.key}
                     label={metric.label}
                     unit={metric.unit}
-                    // 设备返回无效 / 未启用的读数显示 NaN（2026-12-20 用户提的，和阈值一致；原来显示 --）
+                    // 设备没启用这一项时回全 FF（NaN）：照实显示 NaN，和别的格一样带"更新于"（2026-12-20 用户提的显示 NaN，
+                    // 原来显示 --；2026-12-29 用户定的去掉那行"读取失败"的红字：从机就是没启用，回全 FF 是对的，不算读失败）
                     value={value == null ? 'NaN' : value.toFixed(metric.decimals)}
-                    status={
-                      realtime && value == null
-                        ? undefined
-                        : realtime
-                          ? `更新于 ${realtimeRead.time}`
-                          : '还没有读到数据'
-                    }
-                    error={realtime && value == null ? '读取失败：设备返回无效 / 未配置' : undefined}
+                    status={realtime ? `更新于 ${realtimeAt}` : '还没有读到数据'}
                     testId={`realtime-${metric.key}`}
                   />
                 )

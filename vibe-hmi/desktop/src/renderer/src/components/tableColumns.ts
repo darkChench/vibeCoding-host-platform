@@ -29,8 +29,14 @@ export interface ColumnBox {
   /** 再挤也不能比它窄（用户没拖过的时候） */
   min: number
   /**
-   * 这张表里"占剩下的"的那一列（最后一级）：别的列都按自己的宽度排，多出来的宽度都给它——和没有列宽设置时一样。
-   * 放不下时它先缩到自己的最窄，还不够别的列才让
+   * 宽到这儿就不再多了，多出来的宽度给别的"占剩下的"列（2026-12-29 用户提的"中文名列后面太长了"：设备寄存器的"中文名"
+   * 封顶 240）。只在"占剩下的"列上有意义
+   */
+  max?: number
+  /**
+   * 这张表里"占剩下的"的列：别的列都按自己的宽度排，多出来的宽度给它们（各按默认宽度、多出来的平分；分不到自己最窄的拿最窄，
+   * 剩下的再给别的分）。设备管理、参数配置只有最后一列是；设备寄存器的"中文名""当前值""写入值"三列都是（2026-12-29）。
+   * 放不下时它们先按比例缩到自己的最窄，还不够别的列才让。用户拖过的列不再"占剩下的"，就是拖到的宽度
    */
   flex?: boolean
 }
@@ -45,29 +51,90 @@ export interface ColumnFit {
   scrollX: number
 }
 
+export interface ColumnFitOptions {
+  /**
+   * "占剩下的"的列全都拖过之后，多出来的宽度怎么办。组件库的表格（设备管理、参数配置）留不了白——表格总有容器那么宽，
+   * 留白会被浏览器摊回各列——所以给最后一个被拖过的"占剩下的"列；自己排格子的清单（设备寄存器）留得白，传 blank: true，
+   * 右边空一块，拖到多宽就是多宽（2026-12-29 用户提的"无法缩小中文名列宽"）
+   */
+  blank?: boolean
+}
+
 /**
- * 每一列显示成多宽。用户拖过的列就是拖到的宽度、不再让；没拖过的按默认宽度排，多出来的给"占剩下的"那一列。
- * 放不下时："占剩下的"先缩到自己的最窄；还不够，没拖过的列按同一个比例一起缩（不窄过各自的最窄）；
+ * 每一列显示成多宽。用户拖过的列就是拖到的宽度、不再让（"占剩下的"的列拖过之后也一样，2026-12-29 修的：以前只当它是下限，
+ * 多出来的宽度还会分回给它，宽屏上拖窄没有用）；没拖过的按默认宽度排，多出来的给"占剩下的"那几列：先给到各自的上限（max），
+ * 剩下的平分。
+ * 放不下时："占剩下的"先按同一个比例往各自的最窄缩；还不够，没拖过的列按同一个比例一起缩（不窄过各自的最窄）；
  * 都缩到最窄还放不下，表格比容器宽，出横向滚动条。reserved 是不归这里管的列（勾选那一列）一共多宽
  */
-export function fitColumnWidths(boxes: ColumnBox[], sizes: ColumnSizes, container: number, reserved: number): ColumnFit {
+export function fitColumnWidths(
+  boxes: ColumnBox[],
+  sizes: ColumnSizes,
+  container: number,
+  reserved: number,
+  options: ColumnFitOptions = {}
+): ColumnFit {
   const available = Math.max(0, container - reserved)
-  const flex = boxes.find((box) => box.flex)
-  const fixed = boxes.filter((box) => !box.flex)
-  const widthOf = (box: ColumnBox) => sizes[box.key] ?? box.base
-  const minOf = (box: ColumnBox) => sizes[box.key] ?? box.min
-  const totalAt = (list: ColumnBox[], scale: number) =>
-    list.reduce((sum, box) => sum + Math.max(minOf(box), widthOf(box) * scale), 0)
-  const room = available - (flex ? minOf(flex) : 0)
-  let scale = 1
-  if (totalAt(fixed, 1) > room) {
-    // 都缩到最窄还放不下：比例取 0（全在最窄上，表格比容器宽）；否则找一个比例，缩完正好放下
-    scale = totalAt(fixed, 0) >= room ? 0 : bisect((value) => totalAt(fixed, value) < room)
-  }
+  const pinned = boxes.filter((box) => sizes[box.key] !== undefined) // 用户拖过的
+  const fixed = boxes.filter((box) => !box.flex && sizes[box.key] === undefined)
+  const flex = boxes.filter((box) => box.flex && sizes[box.key] === undefined)
   const widths = new Map<string, number>()
-  for (const box of fixed) widths.set(box.key, Math.round(Math.max(minOf(box), widthOf(box) * scale)))
-  const usedFixed = [...widths.values()].reduce((sum, width) => sum + width, 0)
-  if (flex) widths.set(flex.key, Math.max(minOf(flex), container - reserved - usedFixed))
+  for (const box of pinned) widths.set(box.key, sizes[box.key])
+  const pinnedTotal = pinned.reduce((sum, box) => sum + sizes[box.key], 0)
+  const flexFloor = flex.reduce((sum, box) => sum + box.min, 0)
+  const totalAt = (value: number) => fixed.reduce((sum, box) => sum + Math.max(box.min, box.base * value), 0)
+  const room = available - pinnedTotal - flexFloor
+  let scale = 1
+  if (totalAt(1) > room) {
+    // 都缩到最窄还放不下：比例取 0（全在最窄上，表格比容器宽）；否则找一个比例，缩完正好放下
+    scale = totalAt(0) >= room ? 0 : bisect((value) => totalAt(value) < room)
+  }
+  for (const box of fixed) widths.set(box.key, Math.round(Math.max(box.min, box.base * scale)))
+  let space = available - pinnedTotal - fixed.reduce((sum, box) => sum + (widths.get(box.key) ?? 0), 0)
+  if (flex.length) {
+    const bases = flex.reduce((sum, box) => sum + box.base, 0)
+    if (space >= bases) {
+      // 多出来的平分：宽到上限的拿到上限就退出，剩下的再给别的分。除不尽的 1 像素给最后一个
+      let extra = space - bases
+      let growing = flex
+      while (growing.length) {
+        const share = extra / growing.length
+        const capped = growing.filter((box) => box.max !== undefined && box.base + share >= box.max)
+        if (!capped.length) {
+          const whole = Math.floor(share)
+          growing.forEach((box, index) =>
+            widths.set(box.key, box.base + (index === growing.length - 1 ? extra - whole * (growing.length - 1) : whole))
+          )
+          space = 0
+          break
+        }
+        for (const box of capped) {
+          const cap = box.max ?? box.base + share // 筛选保证有上限；真没有就当它拿到的是这一份
+          widths.set(box.key, cap)
+          extra -= cap - box.base
+        }
+        growing = growing.filter((box) => !capped.includes(box))
+      }
+    } else {
+      // 不够按默认宽度排：按同一个比例往各自的最窄缩（不窄过最窄）
+      const floor = flex.reduce((sum, box) => sum + box.min, 0)
+      const scaledAt = (value: number) => flex.reduce((sum, box) => sum + Math.max(box.min, box.base * value), 0)
+      const shrink = space <= floor ? 0 : bisect((value) => scaledAt(value) < space)
+      const raw = flex.map((box) => Math.max(box.min, box.base * shrink))
+      const whole = raw.map(Math.floor)
+      // 按比例缩的时候取整丢掉的那几个像素给最后一个（都在最窄上的时候余数是负的，不能再扣）
+      if (shrink > 0) whole[whole.length - 1] += space - whole.reduce((sum, width) => sum + width, 0)
+      flex.forEach((box, index) => widths.set(box.key, whole[index]))
+      space = 0
+    }
+  } else if (!options.blank && space > 0) {
+    // 没有没拖过的"占剩下的"列了、表格留不了白：多出来的给最后一个被拖过的"占剩下的"列
+    const last = pinned.filter((box) => box.flex).at(-1)
+    if (last) {
+      widths.set(last.key, sizes[last.key] + space)
+      space = 0
+    }
+  }
   const usedAll = [...widths.values()].reduce((sum, width) => sum + width, 0)
   return { widths, scrollX: Math.max(container, reserved + usedAll) }
 }

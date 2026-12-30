@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Key } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Key, type MouseEvent as ReactMouseEvent } from 'react'
 import { Button, Card, Form, Input, InputNumber, Modal, Select, Space, Table } from 'antd'
 import type { InputRef, TableProps } from 'antd'
 import { ArrowDown, ArrowUp, Download, Inbox, Link, LinkOff, Pencil, Plus, Save, Trash2 } from '../components/icons'
@@ -37,6 +37,8 @@ import type { ColumnBox } from '../components/tableColumns'
  *
  * 表格（2026-12-16 用户提的，照寄存器管理系统的做法）：分页，每页 10 / 20 / 30 / 100 条（默认 10，记在本机）；
  * 勾选跨页保留（表头的勾选框只勾当前页）；列宽能拖、拖过的记在本机、双击把手恢复；双击一格复制它的文字。
+ * 双击一行（任意一格）还把下面的表单换成编辑这一条（2026-12-29 用户提的：勾一条再点"编辑勾选"太麻烦）——复制照旧，
+ * 页面不滚动（同日用户改的：双击常常只是想复制，要编辑的自己滚到表单那里）；表单里有没保存的修改时只复制、不换。
  * 新增、关联、导入之后翻到新行所在的那一页；上移 / 下移跨页时跟着那一行走；删光了当前页就退回前一页
  */
 
@@ -256,13 +258,33 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
     if (Object.keys(patch).length) form.setFieldsValue(patch)
   }
 
-  function editSelected(): void {
-    const target = pick()
-    if (!target) return
+  /** 把一条参数填进表单、进入编辑（"编辑勾选"和双击一行共用） */
+  function fillForm(target: ParamDef): void {
     // 旧版本的参数没有"状态展示""按钮展示""关联到设备读写"，都按"否"带出来；没存字序的按"高字在前"
     form.setFieldsValue({ ...target, status: target.status ?? '否', button: target.button ?? '否', devrw: target.devrw ?? '否', word_order: target.word_order ?? 'high' })
     setOriginal(target.name)
     setDirty(false)
+  }
+
+  function editSelected(): void {
+    const target = pick()
+    if (target) fillForm(target)
+  }
+
+  /**
+   * 双击一行（2026-12-29 用户提的：勾一条再点"编辑勾选"太麻烦）。双击的那一格照旧复制（双击复制的规矩没变），
+   * 表单换成编辑这一条（等于勾了它再点"编辑勾选"；勾选本身不动）。表单里有没保存的修改时只复制、不换——填到一半的
+   * 新参数不能因为想复制一格就没了，说一声怎么办
+   */
+  function rowDoubleClicked(param: ParamDef, event: ReactMouseEvent<HTMLElement>): void {
+    copyCell(event)
+    if (dirty) {
+      message.info('表单里有没保存的修改：这次只复制，没有换成编辑。先保存，或点"新增参数"放弃修改')
+      return
+    }
+    fillForm(param)
+    // 不滚动、不放光标（2026-12-29 用户改的：双击常常只是想复制，页面自己滚下去反而打断；要编辑的自己滚到表单那里。
+    // 放光标还会把参数名全选，接着打字就改了名字）
   }
 
   async function save(values: ParamInput): Promise<void> {
@@ -617,7 +639,10 @@ export function ParamsPage({ onOpen }: { onOpen: (page: PageId) => void }) {
                   columnWidth: 44,
                   preserveSelectedRowKeys: true,
                 }}
-                onRow={() => ({ onDoubleClick: copyCell })}
+                onRow={(record) => ({
+                  // 双击一行：那一格照旧复制，表单换成编辑这一条（rowDoubleClicked）
+                  onDoubleClick: (event: ReactMouseEvent<HTMLElement>) => rowDoubleClicked(record, event),
+                })}
               />
             </div>
             <TablePagination

@@ -21,9 +21,9 @@ from typing import Any, Callable
 from .. import history_db, history_export, paths
 from ..store import DEFAULT_POLICY, _parse_addr, store
 from ..serial.serial_manager import serial_manager
-from ..protocol.modbus_protocol import WIDE_TYPES, ModbusProtocol
-from . import (assistant, devregs, devrw, ext_commands, gw, gw_baud, maintenance, model_config, regcats, regmgr, rpc,
-               send_history, serial_auto, serial_log)
+from ..protocol.modbus_protocol import CONFIG, WIDE_TYPES, ModbusProtocol
+from . import (assistant, devregs, devrw, ext_commands, gw, gw_baud, maintenance, model_config, presence, regcats, regmgr,
+               rpc, send_history, serial_auto, serial_log)
 from .poller import Poller
 
 APP_NAME = "multi-protocol-hmi"
@@ -230,6 +230,31 @@ class _StartupPurge(threading.Thread):
         self._stop.set()
 
 
+class _PresenceWatcher(threading.Thread):
+    """每隔一段时间按离线判定策略查一遍每台设备在不在在线（2026-12-29 用户定的；文件见 presence.py）。
+    离线是"时间到了"才变的，没有事件可跟，只能定时查；查到变了才推 device.presence。
+    """
+
+    def __init__(self, interval: float, check: Callable[[], list]):
+        super().__init__(daemon=True, name="presence")
+        self._interval = interval
+        self._check = check
+        self._stop = threading.Event()
+
+    def run(self):
+        while not self._stop.wait(self._interval):
+            self._safely()
+
+    def _safely(self):
+        try:
+            self._check()
+        except Exception:
+            traceback.print_exc()  # 查状态失败不影响后台运行
+
+    def stop(self):
+        self._stop.set()
+
+
 def retention_days() -> int:
     """策略里的历史数据保留天数（0 是永久保留）"""
     return int(store.policy.get("history_retention_days", DEFAULT_POLICY["history_retention_days"]))
@@ -241,13 +266,15 @@ def platform_name() -> str:
 
 
 def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
-                  flush_serial_log: bool = False) -> dict[str, Callable[[dict], Any]]:
+                  flush_serial_log: bool = False, watch_presence: float | None = None) -> dict[str, Callable[[dict], Any]]:
     """把方法表和后台里的线程、串口事件接到 rpc 服务器上，返回"方法名 → 函数"的表。
 
     purge_on_start 给一个秒数，启动这么久之后自动清理一次过期的历史数据（后台进程入口用）；
     不给就不清理，测试里调用方法表时不会碰任何库。
     flush_serial_log 为 true（后台进程入口用）时，收尾把串口日志里攒着的行写成一个文件（自动保存开着时）；
     不给就不写，测试里调用方法表不会往数据目录里写东西。
+    watch_presence 给一个秒数，就每隔这么久按离线判定策略查一遍每台设备在不在在线、变了推 device.presence
+    （后台进程入口给 1 秒）；不给就只在通讯时记、不定时查。
     """
     # ===== 串口原始日志的记录器（2026-12-17 用户要的：像旧界面那样自动把串口线上收发的帧存到本地；见 serial_log.py）=====
     def log_saved(info: dict):
@@ -292,9 +319,55 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         if direction in ("tx", "rx") and label in ("TX", "RX"):
             recorder.record(direction, label, content)
 
+    # ===== 在线 / 离线（2026-12-29 用户定的：离线判定策略原来只存不用；规矩见 presence.py）=====
+    presence_log = presence.Presence()  # 每台设备最后一次有效通讯的时刻
+    presence_lock = threading.Lock()
+    presence_shown: dict[str, dict] = {}  # 上一次算出来的状态：变了才推给界面
+
+    def _heard(device_id: str | None, values: dict | None = None) -> None:
+        """这台设备刚回了一次有效的数据（采样的一轮、读 / 写寄存器、读 / 写参数、国网页读写）：记下时刻，不在在线的话立刻推它上线。
+        values 给了就要求至少有一条读到了。记状态只是附带的事，出错不能把正事带倒"""
+        try:
+            if not device_id:
+                return
+            if values is not None and not any(isinstance(info, dict) and info.get("ok") for info in values.values()):
+                return
+            presence_log.seen(device_id)
+            presence_check()
+        except Exception:
+            traceback.print_exc()
+
+    def _presence_of(device_id: str, at: int | None = None) -> dict:
+        snapshot = poller.snapshot()
+        return presence_log.state(device_id, connected=serial_manager.is_connected,
+                                  policy=getattr(store, "policy", {}) or {}, at=at,
+                                  sampled_id=snapshot["device_id"] if snapshot["running"] else None)
+
+    def presence_check() -> list[dict]:
+        """按策略把每台设备算一遍，和上次推给界面的不一样（在线 / 离线变了、归不归策略管变了）才推 device.presence。
+        后台进程每隔一秒调一次：没有新通讯时不会有事件，离线是"时间到了"才变的。返回这次变了的"""
+        changed = []
+        with presence_lock:
+            alive = {device["id"] for device in store.devices}
+            for device in list(store.devices):
+                state = _presence_of(device["id"])
+                shown = presence_shown.get(device["id"])
+                if shown is None or shown["online"] != state["online"] or shown["judged"] != state["judged"]:
+                    changed.append({"device_id": device["id"], **state})
+                presence_shown[device["id"]] = state
+            for gone in [device_id for device_id in presence_shown if device_id not in alive]:
+                presence_shown.pop(gone, None)
+        for item in changed:
+            server.emit("device.presence", item)
+        return changed
+
     # ===== 轮询线程 =====
+    def on_tick(result: dict) -> None:
+        _heard(result.get("device_id"), result.get("values"))
+        server.emit("poll.tick", result)
+
     poller = Poller(
-        on_tick=lambda result: server.emit("poll.tick", result),
+        on_tick=on_tick,
         on_log=on_log,
         on_stopped=lambda reason: server.emit("poll.stopped", {"reason": reason}),
     )
@@ -320,6 +393,11 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         store.connection_state = "connected" if connected else "disconnected"
         store.current_port = serial_manager.port
         server.emit("serial.state", serial_state())
+        # 串口连上 / 断开，每台设备在不在在线跟着变：马上推一遍，不等定时查
+        try:
+            presence_check()
+        except Exception:
+            traceback.print_exc()
         # 连接期间每秒推一次状态：收发字节数、丢包率一直在变，却没有事件可跟。
         # 界面的串口状态只认这个事件（事件有先后顺序），不用再轮询
         if ticker:
@@ -562,7 +640,8 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
                 _text(params, "model_id"), _text(params, "model_name"))
 
     def device_list(_params: dict) -> dict:
-        return {"devices": [dict(d, param_count=store.param_count(d["id"])) for d in store.devices]}
+        # 每台带着在不在在线、最后一次通讯是什么时候（2026-12-29 用户定的：按离线判定策略算，见 presence.py）
+        return {"devices": [dict(d, param_count=store.param_count(d["id"]), **_presence_of(d["id"])) for d in store.devices]}
 
     def device_get_current(_params: dict) -> dict:
         return {"device_id": store.current_device_id}
@@ -604,6 +683,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             store.delete_device(device_id)
             layout.reset(device_id)  # 它在设备读写页排过的排列一起删掉
             baud_in_use.pop(device_id, None)
+            presence_log.forget(device_id)  # 它最后一次通讯的记录一起删
         # 被删的设备可能和别的设备关联着参数：组里只剩一台时，剩下那一份的关联自动去掉
         if store.prune_links():
             store.save_params()
@@ -673,7 +753,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             protocol.set_serial_transport(serial_manager)
             return protocol.write_param(param, value)
 
-        return _gw(do)
+        return _gw(do, device_id)
 
     def _clean_param(data: dict) -> dict:
         """把界面交上来的参数定义整理成存进 params.json 的样子：字段齐全，数字是数字"""
@@ -1091,16 +1171,32 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             raise rpc.RpcError("设备不存在，可能已经被删除")
         return device_id, int(device.get("slave_id", 1))
 
-    def _gw(run) -> dict:
-        """和设备收发一次：没连接、设备没应答、要写的值不合法，各自变成界面上能显示的结果"""
+    def _gw_transact(request: bytes) -> bytes | None:
+        """国网的一帧收发。发出去的请求、收回来的回包各记一行，进串口页的终端和串口日志文件，和 Modbus 协议层一个格式
+        （2026-12-29 用户提的：以前直接用 serial_manager.transact，这一路的帧只放在返回结果的报文流水里，
+        终端和文件里都没有）"""
+        on_log("tx", "TX", gw.hex_of(request))
+        response = serial_manager.transact(request)
+        if not response:
+            on_log("rx", "TIMEOUT", f"等待 {CONFIG['timeout_ms']}ms 无响应")  # 诊断信息：只进终端，不进文件
+        else:
+            on_log("rx", "RX", gw.hex_of(response))
+        return response
+
+    def _gw(run, device_id: str | None = None) -> dict:
+        """和设备收发一次：没连接、设备没应答、要写的值不合法，各自变成界面上能显示的结果。
+        device_id 给了（国网页的读写都知道是哪台设备）：设备应了就记一次有效通讯（在线 / 离线按它判）"""
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
         try:
-            return run(serial_manager.transact)
+            result = run(_gw_transact)
         except gw.GwError as e:
             return {"ok": False, "reason": e.reason, "lines": e.lines}
         except ValueError as e:
             raise rpc.invalid_params(str(e)) from None
+        if result.get("ok"):
+            _heard(device_id)
+        return result
 
     def _gw_int(params: dict, key: str) -> int:
         value = params.get(key)
@@ -1110,7 +1206,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
 
     def gw_read_comm(params: dict) -> dict:
         device_id, slave = _gw_target(params)
-        result = _gw(lambda transact: gw.read_comm(transact, slave))
+        result = _gw(lambda transact: gw.read_comm(transact, slave), device_id)
         # 读回来的通信地址就是设备现在的地址：记到设备列表里，以后发帧都用它
         if result["ok"]:
             store.set_slave_id(result["addr"], device_id)
@@ -1124,7 +1220,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             raise rpc.invalid_params("datetime 必须是整数列表（年、月、日、时、分、秒）")
         addr, baud_code, parity_code = (_gw_int(params, key) for key in ("addr", "baud_code", "parity_code"))
         result = _gw(lambda transact: gw.write_comm(transact, slave, addr, baud_code, parity_code, when,
-                                                    serial_manager.set_baudrate, baud_rates=baud_table.rates()))
+                                                    serial_manager.set_baudrate, baud_rates=baud_table.rates()), device_id)
         # 改址成功后设备只认新地址
         if result["ok"]:
             if addr != slave:
@@ -1162,37 +1258,37 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         return {"options": baud_table.options()}
 
     def gw_read_device(params: dict) -> dict:
-        _, slave = _gw_target(params)
-        return _gw(lambda transact: gw.read_device(transact, slave))
+        device_id, slave = _gw_target(params)
+        return _gw(lambda transact: gw.read_device(transact, slave), device_id)
 
     def gw_write_device(params: dict) -> dict:
         """写设备基本信息。表计 ID 由厂商代码、版本标签、版本号、产品序列号在这里算出来，和界面显示的是同一套规则"""
-        _, slave = _gw_target(params)
+        device_id, slave = _gw_target(params)
         meter = gw.encode_meter_id(_text(params, "vendor"), _text(params, "ver_label"),
                                    _text(params, "ver_num"), _gw_int(params, "serial"))
         model = params.get("model")
         if not isinstance(model, str):
             raise rpc.invalid_params("model 必须是字符串")
-        return _gw(lambda transact: gw.write_device(transact, slave, meter["meter_id_h"], model.strip()))
+        return _gw(lambda transact: gw.write_device(transact, slave, meter["meter_id_h"], model.strip()), device_id)
 
     def gw_read_sensor(params: dict) -> dict:
-        _, slave = _gw_target(params)
-        return _gw(lambda transact: gw.read_sensor(transact, slave))
+        device_id, slave = _gw_target(params)
+        return _gw(lambda transact: gw.read_sensor(transact, slave), device_id)
 
     def gw_read_realtime(params: dict) -> dict:
-        _, slave = _gw_target(params)
-        return _gw(lambda transact: gw.read_realtime(transact, slave))
+        device_id, slave = _gw_target(params)
+        return _gw(lambda transact: gw.read_realtime(transact, slave), device_id)
 
     def gw_read_thresholds(params: dict) -> dict:
-        _, slave = _gw_target(params)
-        return _gw(lambda transact: gw.read_thresholds(transact, slave))
+        device_id, slave = _gw_target(params)
+        return _gw(lambda transact: gw.read_thresholds(transact, slave), device_id)
 
     def gw_write_thresholds(params: dict) -> dict:
-        _, slave = _gw_target(params)
+        device_id, slave = _gw_target(params)
         values = params.get("values")
         if not isinstance(values, dict):
             raise rpc.invalid_params("values 必须是一个对象")
-        return _gw(lambda transact: gw.write_thresholds(transact, slave, values))
+        return _gw(lambda transact: gw.write_thresholds(transact, slave, values), device_id)
 
     # ===== 轮询（实时监控页的数据来源）=====
     def poll_configure(params: dict) -> dict:
@@ -1491,6 +1587,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
         values = Poller._for_ui(_protocol(slave).read_params_batch(wanted))
+        _heard(device_id, values)
         return {"device_id": device_id, "at": int(time.time() * 1000), "values": values}
 
     def _write_value(param: dict, value) -> Any:
@@ -1547,7 +1644,10 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         value = _write_value(param, params.get("value"))
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
-        return _write_and_read(_protocol(slave), param, value)
+        result = _write_and_read(_protocol(slave), param, value)
+        if result["ok"]:
+            _heard(device_id)  # 设备应了这一次写入
+        return result
 
     def devrw_write_all(params: dict) -> dict:
         """设备读写页的"写入全部"（2026-12-25 用户提的）：items 是 [{name, value}]，写这一页上的几条参数。
@@ -1586,7 +1686,9 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             if errors:
                 return {"ok": False, "errors": errors, "results": {}, "values": {}, "frames": []}
             outcome = _protocol(slave).write_params_many(valid, read_back=True)
-            return {**outcome, "values": Poller._for_ui(outcome["values"]), "at": int(time.time() * 1000)}
+            values = Poller._for_ui(outcome["values"])
+            _heard(device_id, values)
+            return {**outcome, "values": values, "at": int(time.time() * 1000)}
 
         return {"job_id": server.start_job(run, tag="devrw.write_all")}
 
@@ -1650,6 +1752,7 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
 
         def run() -> dict:
             values = Poller._for_ui(_protocol(slave).read_params_batch([param for _, param in usable]))
+            _heard(device_id, values)
             return {"device_id": device_id, "at": int(time.time() * 1000),
                     "values": {str(register.get("id")): values.get(param["name"], {"ok": False, "value": None, "error": "没有读到"})
                                for register, param in usable}}
@@ -1657,7 +1760,8 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
         return {"job_id": server.start_job(run, tag="devregs.read")}
 
     def devregs_write(params: dict) -> dict:
-        """写一条寄存器（value 是写入框里的值）。只读的不能写"""
+        """写一条寄存器（value 是写入框里的值）。只读的不能写。char 的按文字写（2026-12-29 用户定的）：
+        界面给的是 ASCII 文字，这里转成字节、末尾补 0，再按字节串写"""
         device_id, slave = _target(params)
         wanted = params.get("id")  # 寄存器的 id 那边给的是数字，界面也可能给成文字：按文字比
         wanted = "" if isinstance(wanted, bool) or not isinstance(wanted, (int, str)) else str(wanted)
@@ -1669,10 +1773,18 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             raise rpc.RpcError("这种类型的寄存器上位机不能写")
         if param["access"] == "只读":
             raise rpc.RpcError("这条寄存器是只读的")
+        if register.get("type") == "char":
+            try:
+                params = dict(params, value=devregs.char_hex(register, params.get("value")))
+            except ValueError as e:
+                raise rpc.invalid_params(str(e)) from None
         value = _write_value(param, params.get("value"))
         if not serial_manager.is_connected:
             raise rpc.RpcError("串口未连接")
-        return _write_and_read(_protocol(slave), param, value)
+        result = _write_and_read(_protocol(slave), param, value)
+        if result["ok"]:
+            _heard(device_id)  # 设备应了这一次写入
+        return result
 
     # ===== 分类管理（2026-12-21 出的设计稿、2026-12-22 实现：上位机自己的两级分类；文件见 regcats.py） =====
     categories = regcats.CategoryTree(os.path.join(root, "config", "reg_categories.json"))
@@ -1803,6 +1915,12 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
                                       lambda result: server.emit("history.purged", result))
         startup_purge.start()
 
+    # ===== 定时查在线 / 离线（2026-12-29 用户定的；后台进程每秒一次，测试里不开）=====
+    presence_watcher = None
+    if watch_presence:
+        presence_watcher = _PresenceWatcher(watch_presence, presence_check)
+        presence_watcher.start()
+
     # ===== 收尾 =====
     def shutdown():
         auto_sender.stop()
@@ -1811,6 +1929,8 @@ def build_methods(server: rpc.RpcServer, purge_on_start: float | None = None,
             ticker.stop()
         if startup_purge:
             startup_purge.stop()
+        if presence_watcher:
+            presence_watcher.stop()
         # 先退订再断串口：收尾时不往已经在关闭的界面推状态
         serial_manager.connection_changed.disconnect(on_connection_changed)
         serial_manager.data_received.disconnect(on_data_received)

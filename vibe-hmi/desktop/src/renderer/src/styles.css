@@ -88,20 +88,21 @@
 .dark {
   color-scheme: dark;
 
-  /* 深色主题靠"越亮越靠前"表达层次：底最暗，卡片亮一档，浮层再亮一档 */
-  --color-page: #12161c;
-  --color-surface: #1c222b;
-  --color-alt: #252d38;
-  --color-alt-hover: #2d3744;
-  --color-alt-active: #3a4655;
+  /* 深色主题靠"越亮越靠前"表达层次：底最暗，卡片亮一档，浮层再亮一档。
+     2026-12-29 用户给了两个底色（最底 #14161A、卡片 #1C1E23，中性灰、微偏冷），整套层次按它们重推，原来的偏蓝 */
+  --color-page: #14161a;
+  --color-surface: #1c1e23;
+  --color-alt: #23252a;
+  --color-alt-hover: #2b2d32;
+  --color-alt-active: #34363b;
 
-  --color-fg: #e8ecf1;
-  --color-fg-secondary: #a3adbb;
-  --color-fg-muted: #a3adbb;
+  --color-fg: #e8eaee;
+  --color-fg-secondary: #a0a5af;
+  --color-fg-muted: #a0a5af;
 
-  --color-line: #333c48;
-  --color-line-strong: #465164;
-  --color-divider: #2b3441;
+  --color-line: #32353c;
+  --color-line-strong: #3a3d46;
+  --color-divider: #282a31;
 
   /* 深色底上主色是浅一点的蓝，实心底上放深色字（白字在上面看不清） */
   --color-primary: #4c9ae8;
@@ -1302,9 +1303,11 @@ body .ant-modal.hmi-dialog .picker-table .ant-table-thead > tr > th {
 
 /* 表头的把手：贴着格子右边缘、9 宽、整格高（表头格子自己是定位过的，把手直接挂在它里面）。
    按住左右拖；双击恢复这一列的默认宽度。格子右边的内边距是 12，把手压不到文字。
-   2026-12-25 起对话框里的表也有（从寄存器管理系统导入参数的寄存器清单）：对话框挂在 body 下，#root 开头的管不到，各带一份 */
+   2026-12-25 起对话框里的表也有（从寄存器管理系统导入参数的寄存器清单）：对话框挂在 body 下，#root 开头的管不到，各带一份；
+   2026-12-29 起设备寄存器的清单（不是组件库的表格，表头格子是 .reg-head-cell）也有 */
 #root .ant-table-thead > tr > th .th-resizer,
-body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer {
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer,
+#root .reg-head-cell .th-resizer {
   position: absolute;
   top: 0;
   right: 0;
@@ -1316,7 +1319,8 @@ body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer {
 
 /* 鼠标停上去、或者正在拖这一列时，在这一列的右边界亮一条竖线 */
 #root .ant-table-thead > tr > th .th-resizer::after,
-body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer::after {
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer::after,
+#root .reg-head-cell .th-resizer::after {
   content: '';
   position: absolute;
   top: 9px;
@@ -1329,7 +1333,9 @@ body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer::after {
 #root .ant-table-thead > tr > th .th-resizer:hover::after,
 #root .ant-table-thead > tr > th .th-resizer.is-on::after,
 body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer:hover::after,
-body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer.is-on::after {
+body .ant-modal.hmi-dialog .ant-table-thead > tr > th .th-resizer.is-on::after,
+#root .reg-head-cell .th-resizer:hover::after,
+#root .reg-head-cell .th-resizer.is-on::after {
   background: var(--color-primary);
 }
 
@@ -2398,16 +2404,30 @@ body .ext-row input.ant-input.ext-edit-note {
   border-bottom: 1px solid var(--color-line);
 }
 
-/* 一行寄存器：地址 64、变量名 176、中文名占剩下的、类型 84、当前值 176、一道竖线、写入 280（设计稿，卡片里宽 952） */
+/* 一行寄存器：地址 64、变量名 176、中文名（占剩下的、最宽 240）、类型 84、当前值（占剩下的）、一道竖线、写入（占剩下的、最窄 280）
+   （设计稿，卡片里宽 952）。2026-12-29 起列宽能拖（用户提的"列可以拖动自定义长度"）：页面把算好的列宽写在清单那一层的
+   --reg-columns 上，还没量出来之前用这里的默认值。列加起来比清单宽时整行跟着宽（底边的线画到头）、出横向滚动条 */
 .reg-row {
   display: grid;
-  grid-template-columns: 64px 176px minmax(120px, 1fr) 84px 176px 1px minmax(280px, 1fr);
+  grid-template-columns: var(--reg-columns, 64px 176px minmax(120px, 240px) 84px minmax(176px, 1fr) 1px minmax(280px, 1fr));
   align-items: center;
   height: 40px;
   border-bottom: 1px solid var(--color-line);
 }
 
-/* 表头：浅灰底、12 的粗体次要色；贴在滚动区的顶上 */
+.reg-head,
+.reg-item,
+.reg-reason {
+  min-width: max-content;
+}
+
+/* 寄存器行：写入那格的结果标签放不下时会换到下一行，这一行跟着变高 */
+.reg-item {
+  height: auto;
+  min-height: 40px;
+}
+
+/* 表头：浅灰底、12 的粗体次要色；贴在滚动区的顶上。寄存器清单的表头格子和下面的格子一样各带 12 的内边距（把手正好落在列的边界上） */
 .reg-head,
 .cat-head {
   position: sticky;
@@ -2417,6 +2437,14 @@ body .ext-row input.ant-input.ext-edit-note {
   padding: 0 12px;
   background: var(--color-alt);
   border-radius: 6px;
+}
+
+.reg-head {
+  padding: 0;
+}
+
+.reg-head-cell {
+  position: relative;
 }
 
 .reg-cell {
@@ -2493,14 +2521,41 @@ body .ext-row input.ant-input.ext-edit-note {
   color: var(--color-danger);
 }
 
-/* 写入失败的原因：接在这一行下面，从"当前值"那一格的文字处写起（前四格让开） */
+/* 读数带了 ASCII 的（字节串）：小块里分两行，上面 HEX、下面 ASCII，36 高（一行 40 高放得下）。
+   2026-12-29 用户提的"char 类型的数据也需要显示对应的 ASCII" */
+.reg-value.is-two-line {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 36px;
+  line-height: 18px;
+}
+
+.reg-value.is-two-line > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reg-ascii {
+  color: var(--color-fg-secondary);
+  font-weight: 400;
+}
+
+/* 写入失败的原因：接在这一行下面，前四格让开（.reg-reason-gap 占 1～4 格），图标和文字从"当前值"那一格的文字处写起、
+   一直写到行尾（占 5～7 格）。2026-12-29 改的：原来让位的类名对不上（样式里写的是 .reg-cell-gap），图标和文字被排进了前三格 */
 .reg-reason {
   height: 22px;
   border-bottom: 0;
 }
 
-.reg-reason > .reg-cell-gap {
+.reg-reason > .reg-reason-gap {
   grid-column: 1 / 5;
+}
+
+.reg-reason > .reg-reason-text {
+  grid-column: 5 / 8;
+  padding: 0 12px;
 }
 
 /* 分类管理的一行：箭头 24、分类占剩下的、用它的寄存器 140、操作 268；二级的往里缩 40 */

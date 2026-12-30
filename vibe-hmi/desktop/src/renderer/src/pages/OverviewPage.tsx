@@ -76,8 +76,9 @@ export function OverviewPage({ onOpen }: { onOpen: (page: PageId) => void }) {
   const paging = usePagedRows('overview', list)
   const serial = useStore(serialState)
   const connected = serial?.connected ?? false
-  // 连上串口就算在线（和旧界面的算法一致）
-  const online = connected ? list.length : 0
+  // 在不在线由后台按离线判定策略算（2026-12-29 用户定的：每台设备按最后一次有效通讯的时间判；以前是"串口连着就算全部在线"，
+  // 数字就是设备总数，用户看到只有一台设备却显示 2）
+  const online = list.filter((device) => device.online).length
   /** 最近几条报警（最新的在前）；null 表示还没读到 */
   const [alarms, setAlarms] = useState<AlarmRecord[] | null>(null)
 
@@ -105,10 +106,15 @@ export function OverviewPage({ onOpen }: { onOpen: (page: PageId) => void }) {
         title: '状态',
         key: 'status',
         width: 100,
-        render: () => <StatusTag tone={connected ? 'ok' : 'muted'}>{connected ? '在线' : '离线'}</StatusTag>
+        // 每台各按自己的最后一次通讯算（后台给的 online）；鼠标停上去能看最后一次通讯是什么时候
+        render: (_, row) => (
+          <span title={row.last_seen !== null ? `最后一次通讯：${new Date(row.last_seen).toLocaleString('sv-SE')}` : '还没有通讯过'}>
+            <StatusTag tone={row.online ? 'ok' : 'muted'}>{row.online ? '在线' : '离线'}</StatusTag>
+          </span>
+        )
       }
     ],
-    [connected]
+    []
   )
 
   const threshold = data.policy ? data.policy.timeout : null
@@ -136,7 +142,13 @@ export function OverviewPage({ onOpen }: { onOpen: (page: PageId) => void }) {
           label="在线设备"
           value={data.loaded ? online : '—'}
           unit="台"
-          sub={data.policy ? `超过 ${threshold} ${thresholdUnit}无通讯即离线` : undefined}
+          sub={
+            data.policy
+              ? data.policy.enable
+                ? `超过 ${threshold} ${thresholdUnit}无通讯即离线`
+                : '离线判定关着：串口连着就算在线'
+              : undefined
+          }
         />
         <Kpi
           label="当前告警"

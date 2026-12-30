@@ -49,12 +49,28 @@ def param_reg_count(param: dict) -> int:
 
 
 def format_bytes_value(data: list[int]) -> str:
-    """字节串读数的显示：HEX 为主，全部字节都可打印时附 ASCII（2026-12-21 用户定的）"""
+    """字节串读数的显示。像文字的只给文字，别的 HEX 为主、附 ASCII。
+
+    - 2026-12-21 用户定的：读显示 HEX 附 ASCII（那时要全部字节都可打印才附）。
+    - 2026-12-29 上午改了附的条件（用户提的"char 类型的数据也需要显示对应的 ASCII"）：去掉末尾补的 0x00 之后，
+      有一个看得见的字符（0x21～0x7E）就附——可打印的（0x20～0x7E）照写，别的字节写一个点（一个字节对一个字符）。
+    - 2026-12-29 下午用户提的"实时监控中 char 类型也只显示 ASCII，不需要显示 HEX"。参数这边分不出 char 和 uint8
+      （从寄存器管理系统导进来都存成 bytes），按内容判：去掉末尾补的 0x00 之后**全是可打印的 ASCII（0x20～0x7E）**
+      的当文字，只给文字（"RDM"、"2601Y0001"）；夹着不可打印字节的（表计 ID 这类二进制、中间补 0 的）照旧
+      "HEX（ASCII：文字）"；一个看得见的字符都没有的只给 HEX（附一串点和空格没有用）
+    """
     hex_part = " ".join(f"{b:02X}" for b in data)
-    ascii_part = "".join(chr(b) for b in data if 0x20 <= b <= 0x7E)
-    if data and len(ascii_part) == len(data):
-        return f"{hex_part}（ASCII：{ascii_part}）"
-    return hex_part
+    printable = lambda b: 0x20 <= b <= 0x7E  # noqa: E731
+    visible = lambda b: 0x21 <= b <= 0x7E  # noqa: E731
+    trimmed = list(data)
+    while trimmed and trimmed[-1] == 0:
+        trimmed.pop()
+    if trimmed and any(visible(b) for b in trimmed) and all(printable(b) for b in trimmed):
+        return "".join(chr(b) for b in trimmed)
+    if not any(visible(b) for b in trimmed):
+        return hex_part
+    ascii_part = "".join(chr(b) if printable(b) else "." for b in trimmed)
+    return f"{hex_part}（ASCII：{ascii_part}）"
 
 
 def _hex_to_bytes(text) -> list[int] | None:

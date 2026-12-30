@@ -406,7 +406,9 @@ class TestDevicesAndParams:
     def test_list_and_switch_current_device(self, backend):
         methods = backend.methods
         assert methods["device.list"]({})["devices"] == [
-            {"id": "dev-1", "name": "测试设备", "slave_id": 1, "desc": "", "location": "", "param_count": 1}]
+            # 串口没连：离线；默认的离线判定策略开着：这台归它管（2026-12-29 起 device.list 带着在不在线，见 presence.py）
+            {"id": "dev-1", "name": "测试设备", "slave_id": 1, "desc": "", "location": "", "param_count": 1,
+             "online": False, "last_seen": None, "judged": True}]
         assert methods["device.get_current"]({}) == {"device_id": "dev-1"}
         assert methods["device.set_current"]({"device_id": "dev-1"}) == {"device_id": "dev-1"}
         with pytest.raises(rpc.RpcError, match="设备不存在"):

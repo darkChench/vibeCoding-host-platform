@@ -42,3 +42,12 @@ export function valueText(value: number | string | null | undefined, decimals: n
   const shown = Number.isFinite(value) ? value.toFixed(decimals) : String(value)
   return unit && !NO_UNIT.has(unit) ? `${shown} ${unit}` : shown
 }
+
+/**
+ * 单位拿来显示：等于没有单位的几种写法（"-"、空的、"无"）当没有单位，给 undefined；别的照给。
+ * 读数卡的数值和单位是分开画的（实时监控的点位、国网的实时数据），2026-12-29 用户看了实时监控里单位写着"无"，
+ * 按 12-25 给设备读写页定的规矩一并去掉
+ */
+export function shownUnit(unit: string | null | undefined): string | undefined {
+  return unit && !NO_UNIT.has(unit) ? unit : undefined
+}

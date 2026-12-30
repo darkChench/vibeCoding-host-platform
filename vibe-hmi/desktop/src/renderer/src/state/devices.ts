@@ -1,11 +1,12 @@
 import { api } from '../api'
 import type { DeviceSummary } from '../api'
+import { on } from '../lib/hmi'
 import { createStore } from '../lib/store'
 import { onBackendReady } from './backend'
 
 /**
  * 设备列表和"当前设备"。
- * 设备管理页增删改之后调 refreshDevices；总览、参数配置、报警记录这些页面从这里取设备名和台数，
+ * 设备管理页增删改之后调 refreshDevices；总览、参数配置、报警记录这些页面从这里取设备名、台数和在不在在线，
  * 不各自再向后台要一遍，免得增删之后各处的数字对不上。
  */
 export const devices = createStore<DeviceSummary[]>([])
@@ -38,6 +39,10 @@ async function resync(): Promise<void> {
 export function startDevices(): void {
   if (started) return
   started = true
+  // 哪台设备上线 / 离线了（2026-12-29 起，后台按离线判定策略推 device.presence）：只改那一台，不整张表重读
+  on('device.presence', ({ device_id, online, last_seen, judged }) => {
+    devices.set(devices.get().map((device) => (device.id === device_id ? { ...device, online, last_seen, judged } : device)))
+  })
   onBackendReady(() => {
     resync().catch(() => {
       // 后台没就绪：就绪后会再读

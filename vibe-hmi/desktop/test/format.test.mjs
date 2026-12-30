@@ -2,7 +2,7 @@
 // 在 vibe-hmi/desktop 下：npm test
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { formatBytes, formatUptime, valueText } from '../src/renderer/src/lib/format.ts'
+import { formatBytes, formatUptime, shownUnit, valueText } from '../src/renderer/src/lib/format.ts'
 
 test('字节数：不到 1 K 写 B，往上按 1024 进位，百以上不带小数', () => {
   assert.equal(formatBytes(0), '0 B')
@@ -47,4 +47,14 @@ test('读数：数值按小数位、后面跟单位（单位是 "-"、"无" 或�
   assert.equal(valueText(NaN, 4, ''), 'NaN')
   assert.equal(valueText(null, 1), '--')
   assert.equal(valueText(undefined, 1), '--')
+})
+
+test('单位拿来显示："-"、"无"、空的当没有单位（2026-12-29 实时监控的读数卡不写"无"）', () => {
+  assert.equal(shownUnit('MPa'), 'MPa')
+  assert.equal(shownUnit('ms'), 'ms')
+  assert.equal(shownUnit('-'), undefined)
+  assert.equal(shownUnit('无'), undefined)
+  assert.equal(shownUnit(''), undefined)
+  assert.equal(shownUnit(null), undefined)
+  assert.equal(shownUnit(undefined), undefined)
 })

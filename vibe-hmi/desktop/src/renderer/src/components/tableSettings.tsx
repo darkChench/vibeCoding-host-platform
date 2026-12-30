@@ -24,7 +24,7 @@ import {
 const SIZE_PREFIX = 'vibe-hmi:page-size:'
 const WIDTH_PREFIX = 'vibe-hmi:column-widths:'
 /** 列最窄拖到这么多 */
-const MIN_DRAG = 64
+export const MIN_DRAG = 64
 
 function readJson(key: string): unknown {
   try {
@@ -116,8 +116,8 @@ export function TablePagination({
   )
 }
 
-/** 某一张表的列宽：用户拖过的记在本机（按表、按列） */
-function useColumnSizes(table: string): [ColumnSizes, (next: ColumnSizes) => void] {
+/** 某一张表的列宽：用户拖过的记在本机（按表、按列）。不是组件库表格的清单（设备寄存器，2026-12-29）也用它记 */
+export function useColumnSizes(table: string): [ColumnSizes, (next: ColumnSizes) => void] {
   const [sizes, setSizes] = useState<ColumnSizes>(() => {
     const stored = readJson(WIDTH_PREFIX + table)
     const sizes: ColumnSizes = {}
@@ -189,23 +189,31 @@ export function useResizableColumns<T>(
 
 /**
  * 表头：原来的文字，右边贴着格子边缘一条 9 宽的把手。按住左右拖就调这一列的宽（拖动时有一条参考线跟着鼠标走），
- * 双击把手恢复这一列的默认宽度。用鼠标事件、监听挂在 window 上：拖到表头外面也跟得上
+ * 双击把手恢复这一列的默认宽度。用鼠标事件、监听挂在 window 上：拖到表头外面也跟得上。
+ * 组件库的表格用默认的：格子是 th、参考线画在 .table-box 里。别的清单（设备寄存器，2026-12-29）自己指定格子、量边界的
+ * 那一层；guideSelector 指的那一层在滚动区里是固定在顶上的，参考线画在它里面才不会跟着清单滚走（高度按滚动区可见的高）
  */
-function ResizableTitle({
+export function ResizableTitle({
   label,
   onResize,
-  onReset
+  onReset,
+  cellSelector = 'th',
+  boxSelector = '.table-box',
+  guideSelector
 }: {
   label: ReactNode
   onResize: (size: number) => void
   onReset: () => void
+  cellSelector?: string
+  boxSelector?: string
+  guideSelector?: string
 }) {
   const start = (event: ReactMouseEvent<HTMLSpanElement>) => {
     event.preventDefault()
     event.stopPropagation()
     const handle = event.currentTarget
-    const cell = handle.closest('th')
-    const box = handle.closest('.table-box')
+    const cell = handle.closest(cellSelector)
+    const box = handle.closest(boxSelector)
     if (!cell || !box) return
     const startX = event.clientX
     const startWidth = cell.getBoundingClientRect().width
@@ -215,10 +223,13 @@ function ResizableTitle({
     handle.classList.add('is-on')
     const guide = document.createElement('div')
     guide.className = 'col-resize-guide'
-    box.appendChild(guide)
+    const host = (guideSelector ? box.querySelector(guideSelector) : null) ?? box
+    host.appendChild(guide)
+    if (host !== box) guide.style.height = `${box.clientHeight}px`
     const place = (clientX: number) => {
       const bounds = box.getBoundingClientRect()
-      guide.style.left = `${Math.min(Math.max(clientX - bounds.left, 0), bounds.width)}px`
+      const origin = host.getBoundingClientRect()
+      guide.style.left = `${Math.min(Math.max(clientX - origin.left, 0), bounds.width)}px`
     }
     place(event.clientX)
     const move = (moved: MouseEvent) => {

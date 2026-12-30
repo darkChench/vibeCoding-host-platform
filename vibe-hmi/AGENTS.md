@@ -53,7 +53,8 @@ node design/antd-tokens.mjs && python design/check_tokens.py
   说明说"该怎么办"；失败类把报文、异常等细节放进 `detail`。简短的成功反馈用轻提示，不打断操作
 - **Python 后台**（给 Electron 界面用）：入口 `src/backend_main.py`，通信在 `src/service/rpc.py`，方法表在 `src/service/api.py`，
   轮询在 `src/service/poller.py`，访问寄存器管理系统的在 `src/service/regmgr.py`，串口原始日志的记录和自动保存在
-  `src/service/serial_log.py`，串口页的自动发送和发送历史在 `src/service/serial_auto.py`、`send_history.py`。这几个文件和
+  `src/service/serial_log.py`，串口页的自动发送和发送历史在 `src/service/serial_auto.py`、`send_history.py`，每台设备最后一次通讯、
+  在线 / 离线在 `src/service/presence.py`。这几个文件和
   `src/serial/serial_manager.py`
   不依赖 Qt，新增代码也要保持这样；
   旧界面靠 `src/qt_bridge.py` 把串口事件转成 Qt 信号。界面迁移到哪一页，就在 `api.py` 补哪一组方法，并配测试
@@ -68,6 +69,9 @@ node design/antd-tokens.mjs && python design/check_tokens.py
   设置文件由 `api.py` 传进去（测试里是临时目录），设置存 `config/serial_log.json`（运行时生成、不分设备、不含密钥）。
   文件跟着终端的 ASCII / HEX 开关写（2026-12-23 用户定的）：界面用 `serial_log.set_display` 把开关告诉记录器，选 ASCII 时能解成
   文字的帧写文字（规则同终端：按 GBK 解得开、不带控制字符）、解不成的照旧 HEX；每一帧按记下它那一刻的开关写。它不进配置文件。
+- 串口线上真实收发的帧都要交给 `api.py` 里的 `on_log`（串口页终端一行、串口日志文件一份）：走协议层的已经在里面；国网配置的
+  读和写（`gw.*`）由 `api.py` 的 `_gw_transact` 包着 `serial_manager.transact`，每一帧收发也交给它（2026-12-29 用户提的：以前
+  这一路直接调 `transact`，终端和日志文件里都没有国网的报文）。以后新加直接调 `transact` 的方法照这样包一层，不要绕过它
 - 自动发送的定时（`src/service/serial_auto.py`）和发送历史（`src/service/send_history.py`）也在后台，2026-12-18：切到别的页面照发，
   断开连接才停；终端里的"已启动 / 已停止"两行走 `log.line` 发，文件路径同样由 `api.py` 传进去（`config/send_history.json`，
   和旧界面同一个文件、同一种格式）。
@@ -79,6 +83,32 @@ node design/antd-tokens.mjs && python design/check_tokens.py
   `gw_baud.json`，测试里是临时目录）。**型号是设备的属性**（`store.add_device` / `update_device` 的 `model_id`、`model_name`，
   `device.set_model`）；**参数定义多了两个是 / 否的字段** `button`（按钮展示）、`devrw`（关联到设备读写）：`store.validate_param`
   管——当开关的参数不能是只读的、不能是 bytes，而且必须关联到设备读写；旧界面存的参数没有这两个键，读出来按"否"。
+- 字节串（bytes）读数的显示按内容判（`modbus_protocol.format_bytes_value`；2026-12-29 下午用户提的"实时监控中char类型也只
+  显示ASCII"——参数分不出原来是 char 还是 uint8）：去掉末尾补的 0x00 之后**全是可打印 ASCII（0x20～0x7E）的当文字、只给文字**
+  （"RDM"、"2601Y0001"）；夹着不可打印字节的（表计 ID 这类二进制、中间补 0 的）HEX 为主、附 `（ASCII：…）`——可打印的照写、
+  别的字节写一个点；一个看得见的字符都没有的（含只有空格的）只给 HEX。实时监控、设备读写、历史库、设备寄存器是一个规矩
+  （历史里存的就是显示的文字）。设备寄存器页（`lib/devregsText.ts`：`charTextOf`、`splitAscii`、`isHexText`、`hexOfText`）：
+  像文字的（char 的、uint8 的都一样）只显示一行文字、不显示 HEX，全是 0 显示 `--`；uint8 夹着 0 的分两行（上 HEX、下 ASCII）；
+  点当前值填进写入框：char 填文字，uint8 填 HEX（后台只给了文字的用 `hexOfText` 转回字节、末尾补 0）。那一页清单的列宽能拖
+  （`useColumnSizes('devregs')` + `fitColumnWidths`，和两张主表同一套、记在同一个地方），写入框贴着格子左边、和"只读"对齐，
+  **写入格不换行**（同日下午用户提的"写入按钮和文本框同一行，不要分两行"：写入框和"写入"按钮绑成一组，列窄了写入框让位置、
+  最窄 40，结果标签跟在按钮右边、放不下时被格子截掉），结果标签只写短字，失败原因在下面那行红字里。**"读取全部"读哪几条**
+  （同日下午用户提的"读取全部按钮只去读当前选择分类中的全部寄存器"）：选着一级分类时只读这一类里的，看"全部"时读整份清单；
+  搜索和"只看可写"只藏行、不影响读哪些。**char 按文字写**
+  （2026-12-29 用户定的"用户在上位机中的写入值是ASCII，你转换成HEX再写入"）：`devregs.write` 对 char 寄存器先过 `devregs.char_hex`
+  （只认可打印的 ASCII、不能超过长度、短的末尾补 0）转成 HEX，再按字节串校验、写入；uint8 照旧写 HEX。参数页的 bytes 参数不分
+  char / uint8，照旧写 HEX。实时监控读数卡（`Metric`，数值和单位分开画）的单位经 `lib/format.ts` 的 `shownUnit`：单位是"无"或"-"
+  的当没有单位（2026-12-29，和 `valueText` 同一个规矩；国网页的读数卡单位是代码里写死的，不经过它）
+- **列宽的算法**（`components/tableColumns.ts` 的 `fitColumnWidths`，两张主表和设备寄存器共用，有单元测试）：拖过的列就是拖到的宽度
+  （"占剩下的"列也一样，2026-12-29 修的）；没拖过的按默认宽度，多出来的给"占剩下的"列——先给到各自的上限 `max`，剩下的平分。
+  组件库的表格留不了白（`blank` 不传）：唯一"占剩下的"列拖窄了，多出来的还是给它；自己排格子的清单传 `{ blank: true }` 留白。
+  设备寄存器的三列（中文名封顶 240、当前值、写入值）都占剩下的
+- **在线 / 离线按最后通讯时间判**（2026-12-29 用户定的；`src/service/presence.py`，不依赖 Qt）：离线判定策略原来只存不用，
+  "在线设备"是设备总数。现在 `api.py` 里凡是和设备收发成功的地方都要调 `_heard(device_id, values)`（采样的一轮、读 / 写寄存器、
+  读 / 写参数、国网页读写；`values` 给了就要求至少一条 ok），它记下 `presence.Presence` 的时刻并立刻 `presence_check()`；
+  后台进程每秒再查一次（`build_methods(..., watch_presence=1.0)`，测试里不开）。规矩：串口没连全部离线；策略关着串口连着就算在线；
+  策略开着，作用范围里的设备从没通讯过、或者距今超过阈值算离线。`device.list` 每台带 `online` / `last_seen` / `judged`，
+  变了推 `device.presence`。**界面不要自己算在不在线**，只认后台给的；新增一条和设备通讯的路径时记得加 `_heard`
 - 参数的 int16 / int32 类型按**有符号**读（`modbus_protocol.parse_read_response`，2026-12-22 修的：原来 -5 读成 65531）；
   写入 32 位类型和 bytes 走功能码 16（`encode_write_data`）；发一帧写请求、校验回包在 `_send_write`（写一个、写入全部共用）。
 - **32 位类型的字序**（2026-12-25 加的：有的设备把 32 位数低字在前存；起因是用户报的 uint32 写 1000 读成 196608，后来查清是用户
